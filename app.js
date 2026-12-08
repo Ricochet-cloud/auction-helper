@@ -180,7 +180,7 @@ async function firebaseStore() {
   const db = fs.getFirestore(app);
   let unsubs = [];
   const onErr = (onChange) => (err) => {
-    state.error = err.code === 'permission-denied' ? '허용되지 않은 계정이에요. firestore.rules의 이메일 목록을 확인하세요.' : err.message;
+    state.error = err.code === 'permission-denied' ? '허용되지 않은 계정이에요. firestore.rules의 이메일을 확인하세요.' : err.message;
     onChange();
   };
 
@@ -200,7 +200,7 @@ async function firebaseStore() {
         }, onErr(onChange)));
       });
     },
-    login: () => authM.signInWithPopup(auth, new authM.GoogleAuthProvider()),
+    login: (email, pw) => authM.signInWithEmailAndPassword(auth, email, pw),
     logout: () => authM.signOut(auth),
     async saveProp(p) {
       const { id, ...data } = p;
@@ -245,9 +245,12 @@ const cards = (list, empty = '아직 없어요') =>
 function viewLogin() {
   return `<div class="panel center">
     <h2>로그인</h2>
-    <p class="muted">허용된 Google 계정으로만 들어올 수 있어요.</p>
     ${state.error ? `<p class="err">${esc(state.error)}</p>` : ''}
-    <button class="btn primary block" id="loginBtn">Google로 로그인</button>
+    <form id="loginForm" style="text-align:left">
+      <div class="field"><label>이메일</label><input type="email" name="email" autocomplete="username" required></div>
+      <div class="field"><label>비밀번호</label><input type="password" name="pw" autocomplete="current-password" required></div>
+      <button class="btn primary block" type="submit">로그인</button>
+    </form>
   </div>`;
 }
 
@@ -529,7 +532,22 @@ function bind(view, p) {
   const app = $('#app');
   app.querySelectorAll('input, textarea, select').forEach((el) => el.addEventListener('input', () => (state.dirty = true)));
 
-  $('#loginBtn')?.addEventListener('click', () => store.login().catch((e) => toast(e.message)));
+  $('#loginForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = '로그인 중…';
+    try {
+      await store.login(f.email.value.trim(), f.pw.value);
+    } catch (err) {
+      const msg = {
+        'auth/invalid-credential': '이메일 또는 비밀번호가 맞지 않아요.',
+        'auth/invalid-email': '이메일 형식을 확인해 주세요.',
+        'auth/too-many-requests': '시도가 너무 많아요. 잠시 후 다시 해주세요.',
+        'auth/network-request-failed': '네트워크 연결을 확인해 주세요.',
+      }[err.code] || err.message;
+      toast(msg); btn.disabled = false; btn.textContent = '로그인';
+    }
+  });
 
   if (view === 'list') {
     $('#modeSeg')?.addEventListener('click', (e) => { const m = e.target.dataset.mode; if (m) { state.listMode = m; render(); } });

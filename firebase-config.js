@@ -1,10 +1,9 @@
-// Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에서 복사해서 붙여넣기.
-// apiKey가 "YOUR_"로 시작하면 로컬 모드(이 기기 브라우저에만 저장)로 동작해요.
+// Firebase 웹 앱 설정 (웹에 공개돼도 괜찮은 값이에요. 보안은 firestore.rules가 담당)
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "",
-  appId: "",
+  apiKey: "AIzaSyBymHQZdhelXlvGfhBP484CJr55oMUKQy8",
+  authDomain: "auction-helper-906bf.firebaseapp.com",
+  projectId: "auction-helper-906bf",
+  storageBucket: "auction-helper-906bf.firebasestorage.app",
+  messagingSenderId: "210435080748",
+  appId: "1:210435080748:web:20d8c5ef3fb4295363c789",
 };

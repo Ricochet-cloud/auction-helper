@@ -19,9 +19,9 @@ GitHub Pages에 올리거나, 폴더에서 `python -m http.server`로 열어 보
 
 ## 둘이 같이 쓰기 (Firebase)
 1. Firebase 콘솔에서 프로젝트 생성 → 웹 앱 추가 → 설정값을 `firebase-config.js`에 붙여넣기
-2. Authentication → 로그인 방법 → Google 사용 설정
-3. Authentication → 설정 → 승인된 도메인에 `ricochet-cloud.github.io` 추가
-4. Firestore Database 생성 → 규칙 탭에 `firestore.rules` 내용 붙여넣고, 이메일 두 개를 실제 주소로 바꾸기
+2. Authentication → 로그인 방법 → 이메일/비밀번호 사용 설정
+3. Authentication → 사용자 → 사용자 추가로 `admin@example.com` 계정 만들기 (회원가입 화면은 없음)
+4. Firestore Database 생성 → 규칙 탭에 `firestore.rules` 내용 붙여넣고 게시
 5. 로컬 모드에서 쓰던 데이터는 설정 → 백업 내보내기 → (Firebase 모드에서) 가져오기
 
 ## 다음 단계
