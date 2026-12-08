@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>경매 도우미</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="logo">경매 도우미</a>
+    <span id="modeBadge" class="mode"></span>
+  </header>
+
+  <main id="app"><p class="muted center">불러오는 중…</p></main>
+
+  <nav class="tabbar">
+    <a href="#/" data-tab="home">홈</a>
+    <a href="#/list" data-tab="list">물건</a>
+    <a href="#/new" data-tab="new" class="plus">＋</a>
+    <a href="#/records" data-tab="records">기록</a>
+    <a href="#/settings" data-tab="settings">설정</a>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
