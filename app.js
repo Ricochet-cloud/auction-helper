@@ -218,7 +218,7 @@ async function firebaseStore() {
     async start(onChange) {
       authM.onAuthStateChanged(auth, (user) => {
         unsubs.forEach((u) => u()); unsubs = [];
-        state.user = user; state.error = '';
+        state.user = user; state.error = ''; state.dirty = false; // 로그인/로그아웃 직후엔 항상 화면 갱신
         if (!user) { state.props = []; state.ready = true; onChange(); return; }
         unsubs.push(fs.onSnapshot(fs.collection(db, 'properties'), (snap) => {
           state.props = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -287,14 +287,23 @@ const cards = (list, empty = '아직 없어요') =>
  * 화면
  * ======================================================= */
 function viewLogin() {
-  return `<div class="panel center">
-    <h2>로그인</h2>
-    ${state.error ? `<p class="err">${esc(state.error)}</p>` : ''}
-    <form id="loginForm" style="text-align:left">
-      <div class="field"><label>이메일</label><input type="email" name="email" autocomplete="username" required></div>
-      <div class="field"><label>비밀번호</label><input type="password" name="pw" autocomplete="current-password" required></div>
-      <button class="btn primary block" type="submit">로그인</button>
-    </form>
+  return `<div class="login-wrap">
+    <div class="login-card">
+      <img src="icons/icon.svg" alt="" width="64" height="64" class="login-logo">
+      <h1>경매 도우미</h1>
+      <p class="muted">관심 물건, 시세, 임장 기록을 한곳에서</p>
+      ${state.error ? `<p class="err">${esc(state.error)}</p>` : ''}
+      <form id="loginForm">
+        <div class="field"><label for="lgEmail">이메일</label><input id="lgEmail" type="email" name="email" autocomplete="username" inputmode="email" required></div>
+        <div class="field"><label for="lgPw">비밀번호</label>
+          <div class="pw-wrap"><input id="lgPw" type="password" name="pw" autocomplete="current-password" required>
+          <button type="button" class="pw-toggle" id="pwToggle" aria-label="비밀번호 보기">보기</button></div>
+        </div>
+        <p class="err small" id="loginErr" hidden></p>
+        <button class="btn primary block" type="submit">로그인</button>
+      </form>
+      <p class="hint center">로그인 상태는 이 기기에서 유지돼요.</p>
+    </div>
   </div>`;
 }
 
@@ -507,7 +516,7 @@ function marketPanel(p) {
   else if (!p.bcode) body = '<p class="muted small">물건 수정에서 주소를 "검색"으로 다시 골라 저장하면 조회할 수 있어요.</p>';
   else body = `<button class="btn block" id="mktBtn">최근 12개월 ${p.type === '빌라' ? '연립·다세대' : '아파트'} 실거래가 불러오기</button><div id="mktOut"></div>`;
   const meta = p.marketMeta ? `<p class="hint">현재 시세는 ${esc(p.marketMeta.label)} ${p.marketMeta.count}건 기준 (${esc(p.marketMeta.at)})</p>` : '';
-  return `<div class="panel"><h2 style="margin-top:0">실거래가 시세</h2>${meta}${body}</div>`;
+  return `<div class="panel d-market"><h2 style="margin-top:0">실거래가 시세</h2>${meta}${body}</div>`;
 }
 
 function viewDetail(p) {
@@ -516,7 +525,7 @@ function viewDetail(p) {
   const ap = num(p.appraisal);
   return `<div class="detail-grid">
   <div class="col-left">
-  <div class="panel">
+  <div class="panel d-info">
     <div class="card-top"><span class="badge type">${esc(p.type || '-')}</span><span class="dd">${ddayLabel(dday(p.saleDate))} ${esc(p.saleDate || '')}</span></div>
     <h2 style="margin:6px 0 2px">${esc(p.address || '')}</h2>
     <div class="muted small">${esc(p.court || '')} ${esc(p.caseNo || '')}${p.buildingName ? ' · ' + esc(p.buildingName) : ''}</div>
@@ -536,12 +545,12 @@ function viewDetail(p) {
 
   ${visitsPanel(p)}
 
-  <div class="panel">
+  <div class="panel d-cal">
     <h2 style="margin-top:0">캘린더</h2>
     ${calButtons(p)}
   </div>
 
-  <div class="panel">
+  <div class="panel d-rights">
     <h2 style="margin-top:0">권리 체크</h2>
     ${r.risks.length ? r.risks.map(([, l]) => `<div class="warn" style="display:inline-block;margin:2px">${l}</div>`).join('') : '<div class="muted">체크된 위험 항목 없음</div>'}
     <h2>메모</h2>
@@ -560,7 +569,7 @@ function viewDetail(p) {
   </div>
 
   <div class="col-right">
-  <div class="panel">
+  <div class="panel d-calc">
     <h2 style="margin-top:0">입찰가 계산기</h2>
     <div class="grid2">
       <div class="field"><label>입찰가 (만원)</label><input id="cBid" inputmode="numeric" value="${esc(p.plannedBid ?? '')}" placeholder="${esc(p.minPrice ?? '')}"></div>
@@ -715,10 +724,10 @@ function downloadIcs(list, name) {
 function calButtons(p) {
   if (!p.saleDate) return '<p class="hint">매각기일을 넣으면 캘린더에 추가할 수 있어요.</p>';
   return `<div class="btns cal-btns">
-    <a class="btn" href="${esc(googleCalUrl(p))}" target="_blank" rel="noopener">구글 캘린더에 추가</a>
-    <button class="btn" id="icsBtn">아이폰·기타 캘린더 (.ics)</button>
+    <a class="btn" href="${esc(googleCalUrl(p))}" target="_blank" rel="noopener">구글 캘린더</a>
+    <button class="btn" id="icsBtn">아이폰 캘린더</button>
   </div>
-  <p class="hint">.ics에는 전날과 당일 2시간 전 알림이 들어 있어요. 시간: ${esc(p.saleTime || state.settings.bidTime || '10:00')}</p>`;
+  <p class="hint">아이폰 캘린더(.ics)에는 전날·당일 2시간 전 알림이 들어 있어요. 시간: ${esc(p.saleTime || state.settings.bidTime || '10:00')}</p>`;
 }
 
 function viewCalendar() {
@@ -943,7 +952,7 @@ function visitsHtml(p, list) {
 }
 
 function visitsPanel(p) {
-  return `<div class="panel">
+  return `<div class="panel d-visit">
     <div class="card-top"><h2 style="margin:0">임장 기록</h2><a class="btn primary" href="#/visit/${esc(p.id)}/new">+ 기록 추가</a></div>
     <div id="visitsBox" style="margin-top:10px"><p class="muted small">불러오는 중…</p></div>
   </div>`;
@@ -1159,10 +1168,15 @@ function bind(view, p) {
   const app = $('#app');
   app.querySelectorAll('input, textarea, select').forEach((el) => el.addEventListener('input', () => (state.dirty = true)));
 
+  $('#pwToggle')?.addEventListener('click', (e) => {
+    const pw = $('#lgPw'); const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password'; e.target.textContent = show ? '숨기기' : '보기';
+  });
   $('#loginForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = '로그인 중…';
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = '로그인 중…';
+    $('#loginErr').hidden = true;
     try {
       await store.login(f.email.value.trim(), f.pw.value);
     } catch (err) {
@@ -1172,7 +1186,8 @@ function bind(view, p) {
         'auth/too-many-requests': '시도가 너무 많아요. 잠시 후 다시 해주세요.',
         'auth/network-request-failed': '네트워크 연결을 확인해 주세요.',
       }[err.code] || err.message;
-      toast(msg); btn.disabled = false; btn.textContent = '로그인';
+      const box = $('#loginErr'); box.textContent = msg; box.hidden = false;
+      btn.disabled = false; btn.textContent = '로그인';
     }
   });
 
@@ -1336,9 +1351,15 @@ function render() {
   const tab = { visit: 'list', '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', calendar: 'calendar', onbid: 'onbid', p: 'list', edit: 'list' }[a] || 'home';
   document.querySelectorAll('.tabbar a, .top-link').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   $('#modeBadge').textContent = state.mode === 'local' ? '로컬 모드' : state.user?.email || '';
+  $('#modeBadge').title = $('#modeBadge').textContent;
 
   if (!state.ready) { app.innerHTML = '<p class="muted center">불러오는 중…</p>'; return; }
-  if (state.mode === 'firebase' && !state.user) { app.innerHTML = viewLogin(); bind('login'); return; }
+  const needLogin = state.mode === 'firebase' && !state.user;
+  document.body.classList.toggle('auth', needLogin);
+  if (needLogin) {
+    if (!$('#loginForm')) { app.innerHTML = viewLogin(); bind('login'); setTimeout(() => $('#lgEmail')?.focus(), 50); }
+    return;
+  }
 
   const err = state.error ? `<p class="err">${esc(state.error)}</p>` : '';
   const find = (id) => state.props.find((x) => x.id === id);

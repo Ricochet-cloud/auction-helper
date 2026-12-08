@@ -132,16 +132,28 @@ th { background: #faf8f5; color: var(--muted); font-weight: 600; }
 .market-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin: 12px 0; }
 .market-est { font-size: 22px; font-weight: 800; color: var(--accent); }
 .home-grid section { min-width: 0; }
-.home-grid { margin-top: 8px; }
+.home-grid { margin-top: 16px; }
 .detail-grid > div { min-width: 0; }
 .market-head .btn { white-space: nowrap; flex-shrink: 0; }
 .table-wrap td, .table-wrap th { white-space: nowrap; }
-/* 모바일: 수정·삭제 버튼을 맨 아래로 */
+/* 모바일·태블릿: 상세 화면을 중요한 순서로 (정보 → 계산기 → 시세 → 임장 → 캘린더 → 권리) */
 @media (max-width: 959px) {
   .detail-grid { display: flex; flex-direction: column; }
-  .detail-grid .col-left { display: contents; }
+  .detail-grid .col-left, .detail-grid .col-right { display: contents; }
+  .d-info { order: 1; } .d-calc { order: 2; } .d-market { order: 3; } .d-visit { order: 4; }
+  .d-cal { order: 5; } .d-rights { order: 6; }
   .detail-grid .col-left > .btns { order: 10; }
+  .detail-grid .panel { margin-bottom: 12px; }
+  #modeBadge { display: none; }
+  /* iOS 입력 시 화면 확대 방지 */
+  input, select, textarea { font-size: 16px; }
 }
+@media (max-width: 600px) {
+  .cal-cell { min-height: 50px; }
+  .cal-cell .cal-ev { font-size: 0; height: 6px; padding: 0; border-radius: 3px; }
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.table-wrap td:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- 상단 링크 (모바일) ---------- */
 .top-right { display: flex; align-items: center; gap: 12px; }
@@ -177,6 +189,25 @@ th { background: #faf8f5; color: var(--muted); font-weight: 600; }
 .onbid-card .thumb { width: 100%; height: 160px; object-fit: cover; border-radius: 10px; background: #eee; }
 .onbid-card .btns { margin-top: 10px; }
 .onbid-body { min-width: 0; }
+
+/* ---------- 로그인 ---------- */
+body.auth { padding: 0; }
+body.auth .topbar, body.auth .tabbar { display: none !important; }
+body.auth main { max-width: none; padding: 0; }
+.login-wrap {
+  min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+  background: radial-gradient(1200px 500px at 50% -10%, #dfeae4 0%, var(--bg) 60%);
+}
+.login-card { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 32px 26px 22px; box-shadow: 0 10px 40px rgba(31,35,40,.06); text-align: center; }
+.login-card h1 { font-size: 22px; margin: 12px 0 4px; color: var(--accent); }
+.login-card > .muted { margin: 0 0 22px; font-size: 14px; }
+.login-card form { text-align: left; }
+.login-logo { border-radius: 16px; }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 64px; }
+.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--muted); font-size: 13px; padding: 6px 8px; cursor: pointer; }
+.login-card .btn.primary { padding: 12px; margin-top: 4px; }
+.login-card .hint { margin-top: 14px; }
 
 /* ---------- 임장 기록 ---------- */
 .visit { border-top: 1px solid var(--line); padding: 12px 0; }
@@ -243,9 +274,9 @@ th { background: #faf8f5; color: var(--muted); font-weight: 600; }
   .card { transition: border-color .15s, box-shadow .15s; }
   .card:hover { border-color: #cfc8bc; box-shadow: 0 4px 14px rgba(0,0,0,.05); }
 
-  .board { scroll-snap-type: none; gap: 14px; }
+  .board { display: grid; grid-template-columns: repeat(6, minmax(170px, 1fr)); scroll-snap-type: none; gap: 12px; }
   .home-grid { margin-top: 20px; }
-  .col { flex: 1 0 210px; max-width: none; background: #efece6; border-radius: var(--radius); padding: 12px; }
+  .col { min-width: 0; max-width: none; background: #efece6; border-radius: var(--radius); padding: 10px; }
   .col .empty { padding: 14px; }
 
   .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
