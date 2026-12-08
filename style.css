@@ -143,6 +143,41 @@ th { background: #faf8f5; color: var(--muted); font-weight: 600; }
   .detail-grid .col-left > .btns { order: 10; }
 }
 
+/* ---------- 상단 링크 (모바일) ---------- */
+.top-right { display: flex; align-items: center; gap: 12px; }
+.top-link { font-size: 14px; color: var(--muted); padding: 4px 2px; }
+.top-link.active { color: var(--accent); font-weight: 700; }
+.tabbar .side-only { display: none; }
+
+/* ---------- 캘린더 ---------- */
+.cal-toolbar h2 { min-width: 120px; text-align: center; }
+.cal-toolbar .btn { padding: 8px 12px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-head { text-align: center; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.cal-cell { background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-height: 64px; padding: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-cell.empty-cell { background: transparent; border: 0; }
+.cal-cell.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cal-day { font-size: 12px; font-weight: 700; }
+.cal-cell.sun .cal-day { color: #c2410c; }
+.cal-cell.sat .cal-day { color: #2563eb; }
+.cal-ev { display: block; font-size: 11px; line-height: 1.3; padding: 2px 4px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #eee; }
+.st-review { background: #eceae5; color: #4b5563; }
+.st-visit { background: #e0ecf8; color: #1e4e8c; }
+.st-bid { background: var(--accent); color: #fff; }
+.st-won { background: #fdecc8; color: #8a5a00; }
+.st-lost { background: #f3e1e1; color: #9b2c2c; }
+.cal-legend { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.cal-legend .cal-ev { display: inline-block; }
+.cal-btns { margin-top: 0; flex-wrap: wrap; }
+
+/* ---------- 공매 ---------- */
+.onbid-form { display: grid; gap: 4px 12px; }
+.onbid-form .checks { display: flex; gap: 16px; flex-wrap: wrap; }
+.onbid-card { display: flex; flex-direction: column; gap: 10px; }
+.onbid-card .thumb { width: 100%; height: 160px; object-fit: cover; border-radius: 10px; background: #eee; }
+.onbid-card .btns { margin-top: 10px; }
+.onbid-body { min-width: 0; }
+
 /* ---------- PC ---------- */
 @media (min-width: 960px) {
   body { padding-bottom: 0; padding-left: 232px; font-size: 15px; }
@@ -189,4 +224,11 @@ th { background: #faf8f5; color: var(--muted); font-weight: 600; }
   #setForm, #setForm + .panel { max-width: 720px; }
 
   .toast { bottom: 32px; left: calc(50% + 116px); }
+  .tabbar .side-only { display: flex; }
+  .top-link { display: none; }
+  .cal-cell { min-height: 110px; padding: 6px; }
+  .cal-ev { font-size: 12px; }
+  .onbid-form { grid-template-columns: 220px 1fr auto auto; align-items: end; max-width: 1000px; }
+  .onbid-form .checks { padding-bottom: 8px; }
+  .onbid-form .field { margin-bottom: 0; }
 }

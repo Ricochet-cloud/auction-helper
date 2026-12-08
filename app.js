@@ -12,6 +12,7 @@ const DEFAULT_SETTINGS = {
   evictionCost: 300,      // 명도비 기본값
   repairCost: 500,        // 수리비 기본값
   riskPenalty: 15,        // 권리 위험 항목 1개당 감점
+  bidTime: '10:00',       // 캘린더에 넣을 기본 입찰 시간
   w: { discount: 40, budget: 20, region: 15, yield: 15, fails: 10 },
 };
 
@@ -24,7 +25,7 @@ const STATUSES = [
   ['drop', '제외'],
 ];
 const ACTIVE = ['review', 'visit', 'bid'];
-const TYPES = ['아파트', '빌라'];
+const TYPES = ['아파트', '빌라', '기타'];
 
 const RISKS = [
   ['seniorTenant', '선순위 임차인 (대항력 있음)'],
@@ -48,6 +49,8 @@ const state = {
   error: '',
   listMode: 'board',
   typeFilter: '',
+  calMonth: '',
+  onbid: { sido: '서울특별시', sgg: '', pvct: 'N', residentialOnly: true, page: 1, items: [], total: 0, loading: false, error: '', searched: false },
 };
 let store;
 
@@ -356,6 +359,10 @@ function viewForm(p = {}) {
       <div class="field"><label>매각기일</label><input type="date" name="saleDate" value="${v('saleDate')}"></div>
     </div>
     <div class="grid2">
+      <div class="field"><label>입찰 시간 (선택)</label><input type="time" name="saleTime" value="${v('saleTime')}"><div class="hint">비우면 설정의 기본 시간</div></div>
+      <div></div>
+    </div>
+    <div class="grid2">
       <div class="field"><label>시세 (만원)</label><input name="marketPrice" inputmode="numeric" value="${v('marketPrice')}" placeholder="실거래가 참고"></div>
       <div class="field"><label>수리비 (만원)</label><input name="repairCost" inputmode="numeric" value="${v('repairCost')}" placeholder="비우면 기본값"></div>
     </div>
@@ -398,7 +405,7 @@ function calcPanel(p) {
 
 /* ---------- 실거래가 시세 ---------- */
 const tradeCache = {};
-const tradeType = (p) => (p.type === '빌라' ? 'rh' : 'apt');
+const tradeType = (p) => (p.type === '빌라' ? 'rh' : p.type === '아파트' ? 'apt' : null);
 
 async function fetchTrades(p) {
   const lawd = String(p.bcode || '').slice(0, 5);
@@ -455,6 +462,7 @@ function marketResult(p, m) {
 function marketPanel(p) {
   let body;
   if (!workerUrl) body = '<p class="muted small">firebase-config.js에 workerUrl을 넣으면 실거래가를 자동으로 불러올 수 있어요.</p>';
+  else if (!tradeType(p)) body = '<p class="muted small">실거래가 조회는 아파트·빌라 유형만 지원해요.</p>';
   else if (!p.bcode) body = '<p class="muted small">물건 수정에서 주소를 "검색"으로 다시 골라 저장하면 조회할 수 있어요.</p>';
   else body = `<button class="btn block" id="mktBtn">최근 12개월 ${p.type === '빌라' ? '연립·다세대' : '아파트'} 실거래가 불러오기</button><div id="mktOut"></div>`;
   const meta = p.marketMeta ? `<p class="hint">현재 시세는 ${esc(p.marketMeta.label)} ${p.marketMeta.count}건 기준 (${esc(p.marketMeta.at)})</p>` : '';
@@ -482,6 +490,12 @@ function viewDetail(p) {
       <select id="statusSel">${STATUSES.map(([k, l]) => `<option value="${k}" ${(p.status || 'review') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     ${r.notes.length ? `<div class="notes">${r.notes.map((n) => `<span class="warn">${esc(n)}</span>`).join('')}</div>` : ''}
+    ${p.onbidUrl ? `<a class="btn block" style="margin-top:12px" href="${esc(p.onbidUrl)}" target="_blank" rel="noopener">온비드 원문 보기</a>` : ''}
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">캘린더</h2>
+    ${calButtons(p)}
   </div>
 
   <div class="panel">
@@ -566,6 +580,7 @@ function viewSettings() {
       ${f('repairCost', '기본 수리비 (만원)', s.repairCost)}
       ${f('riskPenalty', '위험 항목당 감점', s.riskPenalty)}
     </div>
+    <div class="field"><label>캘린더 기본 입찰 시간</label><input type="time" name="bidTime" value="${esc(s.bidTime)}"><div class="hint">법원마다 달라요. 물건별로 따로 넣을 수도 있어요.</div></div>
 
     <h2>점수 가중치 <span class="small ${wsum === 100 ? 'muted' : 'err'}">(합계 ${wsum})</span></h2>
     <div class="grid2">
@@ -592,12 +607,223 @@ function viewSettings() {
 }
 
 /* =========================================================
+ * 캘린더 / 일정 내보내기
+ * ======================================================= */
+const pad2 = (n) => String(n).padStart(2, '0');
+function eventTimes(p) {
+  // 매각기일 + 시간(KST) → UTC 문자열
+  const [h, m] = String(p.saleTime || state.settings.bidTime || '10:00').split(':').map(Number);
+  const start = new Date(`${p.saleDate}T${pad2(h || 0)}:${pad2(m || 0)}:00+09:00`);
+  const end = new Date(start.getTime() + 2 * 3600e3);
+  const f = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  return { start: f(start), end: f(end) };
+}
+function eventText(p) {
+  const kind = p.source === 'onbid' ? '공매 입찰마감' : '경매 매각기일';
+  const title = `[${kind}] ${p.buildingName || p.address || ''}`.trim();
+  const details = [
+    p.caseNo && `사건: ${p.caseNo}`,
+    p.address && `주소: ${p.address}`,
+    p.minPrice && `최저가: ${won(num(p.minPrice))}`,
+    p.minPrice && p.source !== 'onbid' && `보증금(10%): ${won(num(p.minPrice) * 0.1)}`,
+    p.plannedBid && `입찰 예정가: ${won(num(p.plannedBid))}`,
+    p.onbidUrl && `온비드: ${p.onbidUrl}`,
+  ].filter(Boolean).join('\n');
+  return { title, details, location: p.court || '' };
+}
+function googleCalUrl(p) {
+  const t = eventTimes(p), e = eventText(p);
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: `${t.start}/${t.end}`, details: e.details, location: e.location });
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+function icsEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
+function icsFold(line) {
+  const enc = new TextEncoder();
+  const out = []; let cur = ''; let bytes = 0;
+  for (const ch of line) {
+    const b = enc.encode(ch).length;
+    if (bytes + b > (out.length ? 73 : 74)) { out.push(cur); cur = ''; bytes = 0; }
+    cur += ch; bytes += b;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+function buildIcs(list) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//auction-helper//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:경매 도우미'];
+  list.forEach((p) => {
+    const t = eventTimes(p), e = eventText(p);
+    lines.push('BEGIN:VEVENT', `UID:${p.id}-${p.saleDate}@auction-helper`, `DTSTAMP:${stamp}`, `DTSTART:${t.start}`, `DTEND:${t.end}`,
+      `SUMMARY:${icsEscape(e.title)}`, `DESCRIPTION:${icsEscape(e.details)}`, `LOCATION:${icsEscape(e.location)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:내일 입찰이에요. 보증금 준비하세요', 'TRIGGER:-P1D', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:오늘 입찰일이에요', 'TRIGGER:-PT2H', 'END:VALARM',
+      'END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  return lines.map(icsFold).join('\r\n') + '\r\n';
+}
+function downloadIcs(list, name) {
+  const blob = new Blob([buildIcs(list)], { type: 'text/calendar;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function calButtons(p) {
+  if (!p.saleDate) return '<p class="hint">매각기일을 넣으면 캘린더에 추가할 수 있어요.</p>';
+  return `<div class="btns cal-btns">
+    <a class="btn" href="${esc(googleCalUrl(p))}" target="_blank" rel="noopener">구글 캘린더에 추가</a>
+    <button class="btn" id="icsBtn">아이폰·기타 캘린더 (.ics)</button>
+  </div>
+  <p class="hint">.ics에는 전날과 당일 2시간 전 알림이 들어 있어요. 시간: ${esc(p.saleTime || state.settings.bidTime || '10:00')}</p>`;
+}
+
+function viewCalendar() {
+  const now = new Date();
+  const ym = state.calMonth || `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  const [y, m] = ym.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const days = new Date(y, m, 0).getDate();
+  const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const items = state.props.filter((p) => p.saleDate && p.status !== 'drop');
+  const byDay = {};
+  items.forEach((p) => { (byDay[p.saleDate] ||= []).push(p); });
+  const monthItems = items.filter((p) => p.saleDate.startsWith(ym)).sort((a, b) => a.saleDate.localeCompare(b.saleDate));
+
+  let cells = '';
+  for (let i = 0; i < first.getDay(); i++) cells += '<div class="cal-cell empty-cell"></div>';
+  for (let d = 1; d <= days; d++) {
+    const ds = `${ym}-${pad2(d)}`;
+    const list = byDay[ds] || [];
+    const dow = (first.getDay() + d - 1) % 7;
+    cells += `<div class="cal-cell ${ds === todayStr ? 'today' : ''} ${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}">
+      <div class="cal-day">${d}</div>
+      ${list.map((p) => `<a class="cal-ev st-${esc(p.status || 'review')}" href="#/p/${esc(p.id)}" title="${esc(p.address || '')}">${esc(p.buildingName || (p.address || '').split(' ').slice(-2).join(' '))}</a>`).join('')}
+    </div>`;
+  }
+  const prev = new Date(y, m - 2, 1), next = new Date(y, m, 1);
+  const ymOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  const upcoming = items.filter((p) => ACTIVE.includes(p.status || 'review') && p.saleDate >= todayStr);
+
+  return `<div class="toolbar cal-toolbar">
+      <button class="btn" data-cal="${ymOf(prev)}">‹</button>
+      <h2 style="margin:0">${y}년 ${m}월</h2>
+      <button class="btn" data-cal="${ymOf(next)}">›</button>
+      <button class="btn" data-cal="${ymOf(now)}">오늘</button>
+      <span style="flex:1"></span>
+      <button class="btn" id="icsAll" ${upcoming.length ? '' : 'disabled'}>다가오는 일정 전체 .ics (${upcoming.length})</button>
+    </div>
+    <div class="cal-grid">
+      ${['일', '월', '화', '수', '목', '금', '토'].map((w) => `<div class="cal-head">${w}</div>`).join('')}
+      ${cells}
+    </div>
+    <div class="cal-legend"><span class="cal-ev st-review">검토 중</span><span class="cal-ev st-visit">임장 완료</span><span class="cal-ev st-bid">입찰 예정</span><span class="cal-ev st-won">낙찰</span><span class="cal-ev st-lost">패찰</span></div>
+    <h2>${m}월 일정</h2>
+    ${monthItems.length ? `<div class="cards">${monthItems.map((p) => `
+      <a class="card" href="#/p/${esc(p.id)}">
+        <div class="card-top"><span class="dd">${esc(p.saleDate)} ${esc(p.saleTime || '')} · ${ddayLabel(dday(p.saleDate))}</span><span class="badge">${esc(statusLabel(p.status || 'review'))}</span></div>
+        <div class="title">${esc(p.address || '')}</div>
+        <div class="row"><span>${esc(p.court || '')}</span><span>최저가 ${won(num(p.minPrice))}</span></div>
+      </a>`).join('')}</div>` : '<div class="empty">이 달에는 일정이 없어요</div>'}`;
+}
+
+/* =========================================================
+ * 온비드 공매
+ * ======================================================= */
+const SIDO = ['서울특별시', '경기도', '인천광역시', '부산광역시', '대구광역시', '광주광역시', '대전광역시', '울산광역시', '세종특별자치시',
+  '강원특별자치도', '충청북도', '충청남도', '전북특별자치도', '전라남도', '경상북도', '경상남도', '제주특별자치도'];
+
+function onbidType(it) {
+  const u = `${it.usageS || ''}`;
+  return /아파트/.test(u) ? '아파트' : /다세대|연립|빌라/.test(u) ? '빌라' : '기타';
+}
+function onbidToProp(it) {
+  const [bd = '', bt = ''] = String(it.bidEnd || '').split(' ');
+  return {
+    source: 'onbid', onbidId: it.id, onbidUrl: it.url,
+    caseNo: `공매 ${it.id}`, court: `온비드${it.org ? ` (${it.org})` : ''}`,
+    address: it.name, sido: it.sido, sigungu: it.sgg, bname: it.emd, bcode: it.bcode, jibun: it.jibun, buildingName: '',
+    type: onbidType(it), area: it.bldArea || '', appraisal: it.appraisal || '', minPrice: it.minPrice || '',
+    failCount: it.fails || 0, saleDate: bd, saleTime: bt, status: 'review', risks: {},
+    memo: `온비드 ${it.prpt || ''} · ${it.usageS || it.usageM || ''}\n입찰기간: ${it.bidStart || '미정'} ~ ${it.bidEnd || '미정'}`,
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+}
+
+function onbidCard(it) {
+  const saved = state.props.find((p) => p.onbidId === it.id);
+  const rate = it.appraisal && it.minPrice ? Math.round((it.minPrice / it.appraisal) * 100) : null;
+  return `<div class="card onbid-card">
+    ${it.thumb ? `<img class="thumb" src="${esc(it.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+    <div class="onbid-body">
+      <div class="card-top">
+        <span class="badge type">${esc(it.usageS || it.usageM || '-')}</span>
+        <span class="badge">${esc(it.status || '')}</span>
+      </div>
+      <div class="title">${esc(it.name)}</div>
+      <div class="sub">${esc(it.prpt || '')} · ${esc(it.org || '')} · ${esc(it.id)}</div>
+      <div class="row">
+        <span>감정가 ${it.appraisal ? won(it.appraisal) : '-'}</span>
+        <span>최저가 ${it.minPrice ? won(it.minPrice) : '비공개'}${rate ? ` (${rate}%)` : ''}</span>
+        ${it.fails ? `<span>유찰 ${it.fails}회</span>` : ''}
+        ${it.bldArea ? `<span>건물 ${it.bldArea}㎡</span>` : ''}
+      </div>
+      <div class="row"><span class="dd">입찰 ${esc(it.bidStart || '미정')} ~ ${esc(it.bidEnd || '미정')}</span></div>
+      <div class="btns">
+        <a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">온비드에서 보기</a>
+        ${saved ? `<a class="btn" href="#/p/${esc(saved.id)}">담은 물건 보기</a>` : `<button class="btn primary" data-add="${esc(it.id)}">관심 물건으로 담기</button>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewOnbid() {
+  const o = state.onbid;
+  const shown = o.items.filter((it) => !o.residentialOnly || it.residential);
+  return `<h2>온비드 공매 검색</h2>
+  <form id="onbidForm" class="panel onbid-form">
+    <div class="field"><label>시도</label><select name="sido">${SIDO.map((s) => `<option ${o.sido === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div class="field"><label>시군구 (선택)</label><input name="sgg" value="${esc(o.sgg)}" placeholder="마포구, 수원시 영통구…"></div>
+    <div class="field checks">
+      <label class="check"><input type="checkbox" name="res" ${o.residentialOnly ? 'checked' : ''}> 주거용만</label>
+      <label class="check"><input type="checkbox" name="pvct" ${o.pvct === 'Y' ? 'checked' : ''}> 수의계약 가능 물건</label>
+    </div>
+    <button class="btn primary" type="submit">${o.loading ? '검색 중…' : '검색'}</button>
+  </form>
+  ${!workerUrl ? '<p class="err">firebase-config.js에 workerUrl이 있어야 검색할 수 있어요.</p>' : ''}
+  ${o.error ? `<p class="err">${esc(o.error)}</p>` : ''}
+  ${o.searched ? `<p class="muted small">전체 ${o.total.toLocaleString()}건 중 ${o.items.length}건 불러옴${o.residentialOnly ? ` · 주거용 ${shown.length}건 표시` : ''}</p>` : '<p class="muted small">현재 입찰 중이거나 입찰 예정인 부동산 공매 물건을 보여줘요. 담으면 내 물건 목록에 들어가고 실거래가 조회도 할 수 있어요.</p>'}
+  ${o.searched ? (shown.length ? `<div class="cards wide">${shown.map(onbidCard).join('')}</div>` : '<div class="empty">조건에 맞는 물건이 없어요</div>') : ''}
+  ${o.searched && o.items.length < o.total ? `<button class="btn block" id="onbidMore" style="margin-top:12px">${o.loading ? '불러오는 중…' : '더 불러오기'}</button>` : ''}`;
+}
+
+async function loadOnbid(reset) {
+  const o = state.onbid;
+  if (o.loading) return;
+  o.loading = true; o.error = ''; render();
+  try {
+    const page = reset ? 1 : o.page + 1;
+    const q = new URLSearchParams({ sido: o.sido, sgg: o.sgg, page: String(page), pvct: o.pvct });
+    const res = await fetch(`${workerUrl.replace(/\/$/, '')}/onbid?${q}`);
+    let data = {};
+    try { data = await res.json(); } catch { /* ignore */ }
+    if (!res.ok) throw new Error(data.error || `응답 오류 ${res.status}`);
+    o.items = reset ? data.items : o.items.concat(data.items);
+    o.total = data.total; o.page = page; o.searched = true;
+  } catch (e) {
+    o.error = '검색 실패: ' + e.message;
+  } finally {
+    o.loading = false; render();
+  }
+}
+
+/* =========================================================
  * 이벤트 바인딩
  * ======================================================= */
 function readPropForm(form, base = {}) {
   const fd = new FormData(form);
   const p = { ...base };
-  ['caseNo', 'court', 'address', 'bcode', 'sido', 'sigungu', 'bname', 'buildingName', 'jibun', 'type', 'saleDate', 'status', 'memo'].forEach((k) => (p[k] = (fd.get(k) || '').toString().trim()));
+  ['caseNo', 'court', 'address', 'bcode', 'sido', 'sigungu', 'bname', 'buildingName', 'jibun', 'type', 'saleDate', 'saleTime', 'status', 'memo'].forEach((k) => (p[k] = (fd.get(k) || '').toString().trim()));
   ['area', 'appraisal', 'minPrice', 'failCount', 'marketPrice', 'repairCost', 'myBid', 'winningPrice'].forEach((k) => {
     const raw = (fd.get(k) || '').toString().replace(/,/g, '').trim();
     p[k] = raw === '' ? '' : num(raw);
@@ -704,11 +930,47 @@ function bind(view, p) {
     });
   }
 
+  if (view === 'detail' && p) {
+    $('#icsBtn')?.addEventListener('click', () => downloadIcs([p], `경매-${p.saleDate}.ics`));
+  }
+
+  if (view === 'calendar') {
+    app.querySelectorAll('[data-cal]').forEach((b) => b.addEventListener('click', () => { state.calMonth = b.dataset.cal; render(); }));
+    $('#icsAll')?.addEventListener('click', () => {
+      const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      const list = state.props.filter((x) => x.saleDate && x.saleDate >= today && ACTIVE.includes(x.status || 'review'));
+      downloadIcs(list, `경매-일정-${today}.ics`);
+    });
+  }
+
+  if (view === 'onbid') {
+    $('#onbidForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      Object.assign(state.onbid, { sido: fd.get('sido'), sgg: (fd.get('sgg') || '').toString().trim(), residentialOnly: fd.get('res') === 'on', pvct: fd.get('pvct') === 'on' ? 'Y' : 'N' });
+      state.dirty = false;
+      loadOnbid(true);
+    });
+    $('#onbidForm [name=res]').addEventListener('change', (e) => { state.onbid.residentialOnly = e.target.checked; state.dirty = false; render(); });
+    $('#onbidMore')?.addEventListener('click', () => loadOnbid(false));
+    app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', async () => {
+      const it = state.onbid.items.find((x) => x.id === b.dataset.add);
+      if (!it) return;
+      b.disabled = true;
+      try {
+        const id = await store.saveProp(onbidToProp(it));
+        toast('관심 물건으로 담았어요');
+        if (state.mode === 'local') render();
+        b.outerHTML = `<a class="btn" href="#/p/${esc(id)}">담은 물건 보기</a>`;
+      } catch (err) { toast('담기 실패: ' + err.message); b.disabled = false; }
+    }));
+  }
+
   if (view === 'settings') {
     $('#setForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const s = { regions: (fd.get('regions') || '').toString(), w: {} };
+      const s = { regions: (fd.get('regions') || '').toString(), bidTime: (fd.get('bidTime') || '10:00').toString(), w: {} };
       ['budget', 'targetYield', 'acqTaxRate', 'legalFee', 'evictionCost', 'repairCost', 'riskPenalty'].forEach((k) => (s[k] = num(fd.get(k))));
       Object.keys(DEFAULT_SETTINGS.w).forEach((k) => (s.w[k] = num(fd.get('w_' + k))));
       await store.saveSettings(mergeSettings(s));
@@ -740,8 +1002,8 @@ function bind(view, p) {
 function render() {
   const app = $('#app');
   const [, a = '', b = ''] = (location.hash.slice(1) || '/').split('/');
-  const tab = { '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', p: 'list', edit: 'list' }[a] || 'home';
-  document.querySelectorAll('.tabbar a').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
+  const tab = { '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', calendar: 'calendar', onbid: 'onbid', p: 'list', edit: 'list' }[a] || 'home';
+  document.querySelectorAll('.tabbar a, .top-link').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   $('#modeBadge').textContent = state.mode === 'local' ? '로컬 모드' : state.user?.email || '';
 
   if (!state.ready) { app.innerHTML = '<p class="muted center">불러오는 중…</p>'; return; }
@@ -756,6 +1018,8 @@ function render() {
     case 'edit': view = 'form'; p = find(b); html = p ? viewForm(p) : viewDetail(null); break;
     case 'p': view = 'detail'; p = find(b); html = viewDetail(p); break;
     case 'records': view = 'records'; html = viewRecords(); break;
+    case 'calendar': view = 'calendar'; html = viewCalendar(); break;
+    case 'onbid': view = 'onbid'; html = viewOnbid(); break;
     case 'settings': view = 'settings'; html = viewSettings(); break;
     default: html = viewHome();
   }

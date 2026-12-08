@@ -1,5 +1,6 @@
-// 경매 도우미 - 국토부 실거래가 중계 Worker
-// GET /trades?type=apt|rh&lawd=11440&months=12
+// 경매 도우미 - 공공데이터 중계 Worker
+// GET /trades?type=apt|rh&lawd=11440&months=12          국토부 실거래가
+// GET /onbid?sido=서울특별시&sgg=마포구&page=1&pvct=N    온비드 부동산 공매 물건목록
 //  - 공공데이터포털 키는 Worker 비밀값(DATA_GO_KR_KEY)에만 저장
 //  - 응답은 지역·월 단위로 하루 캐시
 
@@ -86,6 +87,86 @@ async function fetchMonth(env, ctx, type, lawd, ym) {
   return list;
 }
 
+
+/* ---------------- 온비드 공매 ---------------- */
+const ONBID_URL = 'https://apis.data.go.kr/B010003/OnbidRlstListSrvc2/getRlstCltrList2';
+const PRPT_DIV_ALL = '0002,0003,0004,0005,0006,0007,0008,0010,0011,0013';
+
+function onbidDate(s) {
+  if (!s || String(s).startsWith('2999')) return null; // 미정
+  const v = String(s);
+  return `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)} ${v.slice(8, 10)}:${v.slice(10, 12)}`;
+}
+function jibunFromPnu(pnu) {
+  const v = String(pnu || '');
+  if (v.length !== 19) return '';
+  const bon = Number(v.slice(11, 15)), bu = Number(v.slice(15, 19));
+  return (v[10] === '2' ? '산' : '') + bon + (bu ? '-' + bu : '');
+}
+const toMan = (won) => { const n = Number(String(won ?? '').replace(/[^\d]/g, '')); return n ? Math.round(n / 10000) : null; };
+
+function normalizeOnbid(it) {
+  const ids = [it.onbidCltrno, it.onbidPbancNo, it.pbctNo, it.pbctCdtnNo];
+  return {
+    id: it.cltrMngNo,
+    cdtn: it.pbctCdtnNo,
+    name: it.onbidCltrNm,
+    sido: it.lctnSdnm, sgg: it.lctnSggnm, emd: it.lctnEmdNm,
+    bcode: String(it.ltnoPnu || '').slice(0, 10),
+    jibun: jibunFromPnu(it.ltnoPnu),
+    usageM: it.cltrUsgMclsCtgrNm, usageS: it.cltrUsgSclsCtgrNm,
+    residential: it.cltrUsgMclsCtgrId === '10200',
+    prpt: it.prptDivNm,
+    appraisal: toMan(it.apslEvlAmt),
+    minPrice: toMan(it.lowstBidPrcIndctCont), // 비공개면 null
+    bldArea: Number(it.bldSqms) || null,
+    landArea: Number(it.landSqms) || null,
+    bidStart: onbidDate(it.cltrBidBgngDt),
+    bidEnd: onbidDate(it.cltrBidEndDt),
+    status: it.pbctStatNm,
+    fails: Number(it.usbdNft) || 0,
+    org: it.rqstOrgNm || it.orgNm,
+    thumb: it.thnlImgUrlAdr || '',
+    url: ids.every((x) => x != null && x !== '')
+      ? `https://www.onbid.co.kr/op/cltrpbancinf/cltrdtl/CltrDtlController/mvmnCltrDtl.do?onbidCltrno=${ids[0]}&onbidPbancNo=${ids[1]}&pbctNo=${ids[2]}&pbctCdtnNo=${ids[3]}`
+      : 'https://www.onbid.co.kr',
+  };
+}
+
+async function fetchOnbid(env, ctx, q) {
+  const cache = caches.default;
+  const cacheKey = new Request(`https://cache.local/onbid/${encodeURIComponent(JSON.stringify(q))}`);
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit.json();
+
+  const params = new URLSearchParams({
+    resultType: 'json', pageNo: String(q.page), numOfRows: '100',
+    prptDivCd: PRPT_DIV_ALL, pvctTrgtYn: q.pvct, dspsMthodCd: '0001', lctnSdnm: q.sido,
+  });
+  if (q.sgg) params.set('lctnSggnm', q.sgg);
+  const key = env.DATA_GO_KR_KEY.includes('%') ? env.DATA_GO_KR_KEY : encodeURIComponent(env.DATA_GO_KR_KEY);
+  const res = await fetch(`${ONBID_URL}?serviceKey=${key}&${params}`);
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch {
+    throw new Error('온비드 오류: ' + (tag(text, ['returnAuthMsg', 'errMsg']) || `응답 ${res.status}`));
+  }
+  const head = data.header || data.result || {};
+  let out;
+  if (head.resultCode === '03') out = { total: 0, items: [] }; // NODATA
+  else if (head.resultCode && head.resultCode !== '00') throw new Error(`온비드 오류 ${head.resultCode}: ${head.resultMsg || ''}`);
+  else {
+    const body = data.body || {};
+    const raw = body.items?.item ?? body.items ?? [];
+    const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    out = { total: Number(body.totalCount) || list.length, items: list.map(normalizeOnbid) };
+  }
+  ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(out), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=1800' },
+  })));
+  return out;
+}
+
 function cors(origin, env) {
   const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
   return allowed.includes(origin) ? origin : null;
@@ -113,6 +194,22 @@ export default {
     if (!origin) return json({ error: '허용되지 않은 사이트예요' }, 403, null);
 
     const url = new URL(request.url);
+    if (!env.DATA_GO_KR_KEY) return json({ error: 'Worker에 DATA_GO_KR_KEY가 없어요' }, 500, origin);
+
+    if (url.pathname === '/onbid') {
+      const q = {
+        sido: (url.searchParams.get('sido') || '').trim(),
+        sgg: (url.searchParams.get('sgg') || '').trim(),
+        page: Math.max(1, Math.min(200, Number(url.searchParams.get('page')) || 1)),
+        pvct: url.searchParams.get('pvct') === 'Y' ? 'Y' : 'N',
+      };
+      if (!q.sido) return json({ error: '시도를 골라 주세요' }, 400, origin);
+      try {
+        return json({ ...q, ...(await fetchOnbid(env, ctx, q)) }, 200, origin);
+      } catch (e) {
+        return json({ error: e.message }, 502, origin);
+      }
+    }
     if (url.pathname !== '/trades') return json({ error: 'not found' }, 404, origin);
 
     const type = url.searchParams.get('type');
@@ -120,8 +217,6 @@ export default {
     const n = Math.min(24, Math.max(1, Number(url.searchParams.get('months')) || 12));
     if (!ENDPOINTS[type]) return json({ error: 'type은 apt 또는 rh' }, 400, origin);
     if (!/^\d{5}$/.test(lawd)) return json({ error: '지역코드(5자리)가 필요해요' }, 400, origin);
-    if (!env.DATA_GO_KR_KEY) return json({ error: 'Worker에 DATA_GO_KR_KEY가 없어요' }, 500, origin);
-
     try {
       const lists = await Promise.all(months(n).map((ym) => fetchMonth(env, ctx, type, lawd, ym)));
       const trades = lists.flat().filter((t) => !t.cancelled && t.price > 0);
