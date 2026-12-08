@@ -4,23 +4,40 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>경매 도우미</title>
+  <meta name="theme-color" content="#2f5d50" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-title" content="경매 도우미" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
-    <a href="#/" class="logo">경매 도우미</a>
+    <a href="#/" class="logo"><img src="icons/icon.svg" alt="" width="26" height="26" />경매 도우미</a>
     <span id="modeBadge" class="mode"></span>
   </header>
 
-  <main id="app"><p class="muted center">불러오는 중…</p></main>
-
   <nav class="tabbar">
-    <a href="#/" data-tab="home">홈</a>
-    <a href="#/list" data-tab="list">물건</a>
-    <a href="#/new" data-tab="new" class="plus">＋</a>
-    <a href="#/records" data-tab="records">기록</a>
-    <a href="#/settings" data-tab="settings">설정</a>
+    <a href="#/" class="side-logo"><img src="icons/icon.svg" alt="" width="30" height="30" />경매 도우미</a>
+    <a href="#/" data-tab="home">
+      <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>홈</span>
+    </a>
+    <a href="#/list" data-tab="list">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg><span>물건</span>
+    </a>
+    <a href="#/new" data-tab="new" class="plus">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>물건 등록</span>
+    </a>
+    <a href="#/records" data-tab="records">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>기록</span>
+    </a>
+    <a href="#/settings" data-tab="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>설정</span>
+    </a>
   </nav>
+
+  <main id="app"><p class="muted center">불러오는 중…</p></main>
 
   <div id="toast" class="toast"></div>
 

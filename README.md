@@ -24,6 +24,22 @@ GitHub Pages에 올리거나, 폴더에서 `python -m http.server`로 열어 보
 4. Firestore Database 생성 → 규칙 탭에 `firestore.rules` 내용 붙여넣고 게시
 5. 로컬 모드에서 쓰던 데이터는 설정 → 백업 내보내기 → (Firebase 모드에서) 가져오기
 
+## 2단계: 실거래가 자동 조회 (Cloudflare Worker)
+공공데이터 API 키를 브라우저에 노출하지 않으려고 `worker/`의 Cloudflare Worker가 대신 호출해요.
+
+1. 공공데이터포털에서 활용신청: `국토교통부_아파트 매매 실거래가 자료`, `국토교통부_연립다세대 매매 실거래가 자료`
+2. 마이페이지에서 일반 인증키(Decoding) 복사
+3. Worker 배포
+   ```powershell
+   cd "C:\My_Project_Pri\auction-helper\worker"
+   npx wrangler login
+   npx wrangler deploy
+   npx wrangler secret put DATA_GO_KR_KEY
+   ```
+4. 배포 후 나온 `https://auction-helper-proxy.xxx.workers.dev` 주소를 `firebase-config.js`의 `workerUrl`에 넣기
+5. 물건 상세 → "실거래가 불러오기" → "시세로 적용"
+
+주소를 "검색"으로 골라야 지역코드·법정동·건물명이 저장돼서 조회할 수 있어요.
+
 ## 다음 단계
-- 2단계: Cloudflare Worker로 국토부 실거래가 API(아파트·연립다세대) 연동 → 시세 자동 입력
 - 3단계: 입찰 캘린더·알림, 온비드 공매 연동

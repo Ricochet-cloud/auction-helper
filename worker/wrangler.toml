@@ -1,0 +1,7 @@
+name = "auction-helper-proxy"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# 사이트 주소 (쉼표로 여러 개 가능)
+ALLOWED_ORIGINS = "https://ricochet-cloud.github.io,http://localhost:8765,http://127.0.0.1:5500"

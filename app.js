@@ -1,4 +1,4 @@
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig, workerUrl } from './firebase-config.js';
 
 /* =========================================================
  * 기본값 / 상수  (금액 단위: 만원)
@@ -273,8 +273,12 @@ function viewHome() {
       <div class="stat"><b>${bidCount}</b><span>입찰 예정</span></div>
       <div class="stat"><b>${soon.length}</b><span>2주 내 매각</span></div>
     </div>
+    <div class="home-grid">
+    <section>
     <h2>이번 주 추천 Top 5</h2>
     ${cards(scored, '추천할 물건이 없어요. ＋ 버튼으로 관심 물건을 등록해 보세요.')}
+    </section>
+    <section>
     <h2>다가오는 매각기일</h2>
     ${soon.length ? `<div class="cards">${soon.map((p) => `
       <a class="card" href="#/p/${esc(p.id)}">
@@ -282,6 +286,8 @@ function viewHome() {
         <div class="title">${esc(p.address || '')}</div>
         <div class="row"><span>보증금 준비 ${won(num(p.minPrice) * 0.1)}</span><span>${esc(p.court || '')}</span></div>
       </a>`).join('')}</div>` : `<div class="empty">2주 안에 잡힌 매각기일이 없어요</div>`}
+    </section>
+    </div>
   `;
 }
 
@@ -306,7 +312,7 @@ function viewList() {
         if (ra.excluded !== rb.excluded) return ra.excluded ? 1 : -1;
         return rb.score - ra.score;
       });
-    return toolbar + cards(sorted, '진행 중인 물건이 없어요');
+    return toolbar + cards(sorted, '진행 중인 물건이 없어요').replace('class="cards"', 'class="cards wide"');
   }
   return toolbar + `<div class="board">${STATUSES.map(([k, label]) => {
     const col = list.filter((p) => (p.status || 'review') === k);
@@ -318,7 +324,7 @@ function viewForm(p = {}) {
   const v = (k) => esc(p[k] ?? '');
   const isEdit = !!p.id;
   return `<h2>${isEdit ? '물건 수정' : '관심 물건 등록'}</h2>
-  <form id="propForm" class="panel" autocomplete="off">
+  <form id="propForm" class="panel form-wide" autocomplete="off">
     <div class="grid2">
       <div class="field"><label>사건번호</label><input name="caseNo" value="${v('caseNo')}" placeholder="2026타경12345"></div>
       <div class="field"><label>법원</label><input name="court" value="${v('court')}" placeholder="서울중앙지법"></div>
@@ -332,6 +338,9 @@ function viewForm(p = {}) {
       <input type="hidden" name="bcode" value="${v('bcode')}">
       <input type="hidden" name="sido" value="${v('sido')}">
       <input type="hidden" name="sigungu" value="${v('sigungu')}">
+      <input type="hidden" name="bname" value="${v('bname')}">
+      <input type="hidden" name="buildingName" value="${v('buildingName')}">
+      <input type="hidden" name="jibun" value="${v('jibun')}">
       <div class="hint">검색으로 고르면 2단계 실거래가 자동 조회에 쓸 지역코드가 같이 저장돼요.</div>
     </div>
     <div class="grid2">
@@ -387,37 +396,92 @@ function calcPanel(p) {
   </dl>`;
 }
 
+/* ---------- 실거래가 시세 ---------- */
+const tradeCache = {};
+const tradeType = (p) => (p.type === '빌라' ? 'rh' : 'apt');
+
+async function fetchTrades(p) {
+  const lawd = String(p.bcode || '').slice(0, 5);
+  const type = tradeType(p);
+  const key = `${type}:${lawd}`;
+  if (tradeCache[key]) return tradeCache[key];
+  const res = await fetch(`${workerUrl.replace(/\/$/, '')}/trades?type=${type}&lawd=${lawd}&months=12`);
+  let data = {};
+  try { data = await res.json(); } catch { /* ignore */ }
+  if (!res.ok) throw new Error(data.error || `응답 오류 ${res.status}`);
+  return (tradeCache[key] = data.trades || []);
+}
+
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function matchTrades(p, trades) {
+  const norm = (x) => String(x || '').replace(/\s|아파트|빌라|맨션|타운|\(.*?\)/g, '');
+  const area = num(p.area);
+  const near = (t, tol) => !area || Math.abs(t.area - area) / area <= tol;
+  const sameDong = (t) => !p.bname || t.dong === p.bname;
+  const bName = norm(p.buildingName);
+
+  const same = trades.filter((t) =>
+    (p.jibun && t.jibun === p.jibun && sameDong(t)) || (bName.length >= 2 && norm(t.name).includes(bName)));
+  let base = same.filter((t) => near(t, 0.1));
+  let label = '같은 단지·건물, 비슷한 면적';
+  if (!base.length && same.length) { base = same; label = '같은 단지·건물 (면적 무관)'; }
+  if (!base.length) { base = trades.filter((t) => sameDong(t) && near(t, 0.2)); label = `같은 동네${p.bname ? `(${p.bname})` : ''}, 면적 ±20%`; }
+  if (!base.length) return { label: '비교할 만한 거래가 없어요', list: [], estimate: null };
+
+  const estimate = area ? median(base.map((t) => t.price / t.area)) * area : median(base.map((t) => t.price));
+  return { label, list: base, estimate: Math.round(estimate) };
+}
+
+function marketResult(p, m) {
+  if (!m.list.length) return `<p class="muted">${esc(m.label)}</p>`;
+  return `
+    <div class="market-head">
+      <div><div class="muted small">추정 시세 · ${esc(m.label)} ${m.list.length}건 중앙값</div><div class="market-est">${won(m.estimate)}</div></div>
+      <button class="btn primary" id="mktApply">시세로 적용</button>
+    </div>
+    ${!num(p.area) ? '<p class="hint">전용면적을 입력하면 ㎡당 가격으로 더 정확하게 계산해요.</p>' : ''}
+    <div class="table-wrap"><table>
+      <tr><th>계약일</th><th>이름</th><th>전용</th><th>층</th><th>금액</th></tr>
+      ${m.list.slice(0, 12).map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.name)}</td><td>${t.area}㎡</td><td>${esc(t.floor)}</td><td>${won(t.price)}</td></tr>`).join('')}
+    </table></div>
+    ${m.list.length > 12 ? `<p class="hint">최근 12건만 보여요 (전체 ${m.list.length}건)</p>` : ''}`;
+}
+
+function marketPanel(p) {
+  let body;
+  if (!workerUrl) body = '<p class="muted small">firebase-config.js에 workerUrl을 넣으면 실거래가를 자동으로 불러올 수 있어요.</p>';
+  else if (!p.bcode) body = '<p class="muted small">물건 수정에서 주소를 "검색"으로 다시 골라 저장하면 조회할 수 있어요.</p>';
+  else body = `<button class="btn block" id="mktBtn">최근 12개월 ${p.type === '빌라' ? '연립·다세대' : '아파트'} 실거래가 불러오기</button><div id="mktOut"></div>`;
+  const meta = p.marketMeta ? `<p class="hint">현재 시세는 ${esc(p.marketMeta.label)} ${p.marketMeta.count}건 기준 (${esc(p.marketMeta.at)})</p>` : '';
+  return `<div class="panel"><h2 style="margin-top:0">실거래가 시세</h2>${meta}${body}</div>`;
+}
+
 function viewDetail(p) {
   if (!p) return `<div class="empty">물건을 찾을 수 없어요. <a href="#/list">목록으로</a></div>`;
   const r = score(p);
   const ap = num(p.appraisal);
-  return `
+  return `<div class="detail-grid">
+  <div class="col-left">
   <div class="panel">
     <div class="card-top"><span class="badge type">${esc(p.type || '-')}</span><span class="dd">${ddayLabel(dday(p.saleDate))} ${esc(p.saleDate || '')}</span></div>
     <h2 style="margin:6px 0 2px">${esc(p.address || '')}</h2>
-    <div class="muted small">${esc(p.court || '')} ${esc(p.caseNo || '')}</div>
+    <div class="muted small">${esc(p.court || '')} ${esc(p.caseNo || '')}${p.buildingName ? ' · ' + esc(p.buildingName) : ''}</div>
     <dl class="kv" style="margin-top:10px">
       <dt>감정가</dt><dd>${won(ap)}</dd>
       <dt>최저가</dt><dd>${won(num(p.minPrice))}${ap ? ` (${pct((num(p.minPrice) / ap) * 100, 0)})` : ''}</dd>
       <dt>유찰</dt><dd>${num(p.failCount)}회</dd>
-      <dt>면적</dt><dd>${p.area ? esc(p.area) + '㎡' : '-'}</dd>
+      <dt>전용면적</dt><dd>${p.area ? esc(p.area) + '㎡' : '-'}</dd>
     </dl>
     <div class="field" style="margin-top:12px">
       <label>상태</label>
       <select id="statusSel">${STATUSES.map(([k, l]) => `<option value="${k}" ${(p.status || 'review') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     ${r.notes.length ? `<div class="notes">${r.notes.map((n) => `<span class="warn">${esc(n)}</span>`).join('')}</div>` : ''}
-  </div>
-
-  <div class="panel">
-    <h2 style="margin-top:0">입찰가 계산기</h2>
-    <div class="grid2">
-      <div class="field"><label>입찰가 (만원)</label><input id="cBid" inputmode="numeric" value="${esc(p.plannedBid ?? '')}" placeholder="${esc(p.minPrice ?? '')}"></div>
-      <div class="field"><label>시세 (만원)</label><input id="cMarket" inputmode="numeric" value="${esc(p.marketPrice ?? '')}"></div>
-    </div>
-    <div class="field"><label>수리비 (만원)</label><input id="cRepair" inputmode="numeric" value="${esc(p.repairCost ?? '')}" placeholder="기본값 ${num(state.settings.repairCost)}"></div>
-    <div id="calcOut">${calcPanel(p)}</div>
-    <button class="btn primary block" id="calcSave" style="margin-top:12px">이 값으로 저장</button>
   </div>
 
   <div class="panel">
@@ -435,6 +499,22 @@ function viewDetail(p) {
   <div class="btns">
     <a class="btn" href="#/edit/${esc(p.id)}">수정</a>
     <button class="btn danger" id="delBtn">삭제</button>
+  </div>
+  </div>
+
+  <div class="col-right">
+  <div class="panel">
+    <h2 style="margin-top:0">입찰가 계산기</h2>
+    <div class="grid2">
+      <div class="field"><label>입찰가 (만원)</label><input id="cBid" inputmode="numeric" value="${esc(p.plannedBid ?? '')}" placeholder="${esc(p.minPrice ?? '')}"></div>
+      <div class="field"><label>시세 (만원)</label><input id="cMarket" inputmode="numeric" value="${esc(p.marketPrice ?? '')}"></div>
+    </div>
+    <div class="field"><label>수리비 (만원)</label><input id="cRepair" inputmode="numeric" value="${esc(p.repairCost ?? '')}" placeholder="기본값 ${num(state.settings.repairCost)}"></div>
+    <div id="calcOut">${calcPanel(p)}</div>
+    <button class="btn primary block" id="calcSave" style="margin-top:12px">이 값으로 저장</button>
+  </div>
+  ${marketPanel(p)}
+  </div>
   </div>`;
 }
 
@@ -517,7 +597,7 @@ function viewSettings() {
 function readPropForm(form, base = {}) {
   const fd = new FormData(form);
   const p = { ...base };
-  ['caseNo', 'court', 'address', 'bcode', 'sido', 'sigungu', 'type', 'saleDate', 'status', 'memo'].forEach((k) => (p[k] = (fd.get(k) || '').toString().trim()));
+  ['caseNo', 'court', 'address', 'bcode', 'sido', 'sigungu', 'bname', 'buildingName', 'jibun', 'type', 'saleDate', 'status', 'memo'].forEach((k) => (p[k] = (fd.get(k) || '').toString().trim()));
   ['area', 'appraisal', 'minPrice', 'failCount', 'marketPrice', 'repairCost', 'myBid', 'winningPrice'].forEach((k) => {
     const raw = (fd.get(k) || '').toString().replace(/,/g, '').trim();
     p[k] = raw === '' ? '' : num(raw);
@@ -564,6 +644,10 @@ function bind(view, p) {
           form.bcode.value = d.bcode || '';
           form.sido.value = d.sido || '';
           form.sigungu.value = d.sigungu || '';
+          form.bname.value = d.bname || '';
+          form.buildingName.value = d.buildingName || '';
+          const jibunAddr = d.jibunAddress || d.autoJibunAddress || '';
+          form.jibun.value = jibunAddr.split(' ').pop() || '';
           if (d.apartment === 'Y' && form.type) form.type.value = '아파트';
           state.dirty = true;
         },
@@ -587,8 +671,27 @@ function bind(view, p) {
     $('#calcSave').addEventListener('click', async () => {
       const l = live();
       const clean = (v) => (String(v).trim() === '' ? '' : num(v));
-      await store.saveProp({ ...p, plannedBid: clean(l.plannedBid), marketPrice: clean(l.marketPrice), repairCost: clean(l.repairCost), updatedAt: Date.now() });
+      const next = { ...p, plannedBid: clean(l.plannedBid), marketPrice: clean(l.marketPrice), repairCost: clean(l.repairCost), updatedAt: Date.now() };
+      if (next.marketPrice !== p.marketPrice) delete next.marketMeta; // 직접 고친 시세
+      await store.saveProp(next);
       state.dirty = false; toast('저장했어요'); render();
+    });
+    $('#mktBtn')?.addEventListener('click', async (e) => {
+      const btn = e.target; const out = $('#mktOut');
+      btn.disabled = true; btn.textContent = '불러오는 중…';
+      try {
+        const m = matchTrades(p, await fetchTrades(p));
+        out.innerHTML = marketResult(p, m);
+        btn.textContent = '다시 불러오기'; btn.disabled = false;
+        $('#mktApply')?.addEventListener('click', async () => {
+          const at = new Date().toISOString().slice(0, 10);
+          await store.saveProp({ ...p, marketPrice: m.estimate, marketMeta: { label: m.label, count: m.list.length, at }, updatedAt: Date.now() });
+          state.dirty = false; toast('시세를 적용했어요'); render();
+        });
+      } catch (err) {
+        out.innerHTML = `<p class="err">불러오기 실패: ${esc(err.message)}</p>`;
+        btn.textContent = '다시 시도'; btn.disabled = false;
+      }
     });
     $('#statusSel').addEventListener('change', async (e) => {
       await store.saveProp({ ...p, status: e.target.value, updatedAt: Date.now() });

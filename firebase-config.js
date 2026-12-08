@@ -7,3 +7,6 @@ export const firebaseConfig = {
   messagingSenderId: "210435080748",
   appId: "1:210435080748:web:20d8c5ef3fb4295363c789",
 };
+
+// 실거래가 중계 Worker 주소 (wrangler deploy 후 나오는 https://...workers.dev 주소)
+export const workerUrl = "https://auction-helper-proxy.ricochet-auction.workers.dev";
