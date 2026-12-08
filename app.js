@@ -71,7 +71,7 @@ function mergeSettings(s) {
   return {
     ...DEFAULT_SETTINGS, ...s,
     w: { ...DEFAULT_SETTINGS.w, ...(s?.w || {}) },
-    profile: { name: '', avatar: 'house', photo: '', ...(s?.profile || {}) },
+    profile: { name: '', avatar: 'key', photo: '', ...(s?.profile || {}) },
   };
 }
 
@@ -80,7 +80,7 @@ const AVATARS = [
   ['house', '집'], ['gavel', '망치'], ['key', '열쇠'], ['search', '돋보기'], ['building', '빌딩'],
   ['coins', '동전'], ['cat', '고양이'], ['plant', '화분'], ['pin', '지도'], ['moon', '밤'],
 ];
-const avatarSrc = (pf) => (pf?.photo ? pf.photo : `icons/avatars/${AVATARS.some(([k]) => k === pf?.avatar) ? pf.avatar : 'house'}.svg`);
+const avatarSrc = (pf) => (pf?.photo ? pf.photo : `icons/avatars/${AVATARS.some(([k]) => k === pf?.avatar) ? pf.avatar : 'key'}.svg`);
 function renderProfileChrome() {
   const pf = state.settings.profile;
   document.querySelectorAll('[data-profile]').forEach((el) => {
@@ -371,8 +371,8 @@ function viewHome() {
 
   const pf = state.settings.profile;
   const greet = pf.name
-    ? `<div class="greet"><img src="${esc(avatarSrc(pf))}" alt=""><div><b>${esc(pf.name)}님</b><span>${soon.length ? `2주 안에 매각기일 ${soon.length}건이 있어요` : '다가오는 매각기일이 없어요'}</span></div></div>`
-    : `<a class="greet greet-empty" href="#/settings"><img src="${esc(avatarSrc(pf))}" alt=""><div><b>이름을 정해 주세요</b><span>설정 → 프로필</span></div></a>`;
+    ? `<div class="greet"><b>${esc(pf.name)}님</b><span>${soon.length ? `2주 안에 매각기일 ${soon.length}건이 있어요` : '다가오는 매각기일이 없어요'}</span></div>`
+    : `<a class="greet greet-empty" href="#/settings"><span>프로필에서 이름을 정해 보세요 →</span></a>`;
   return `${greet}
     <div class="stats">
       <div class="stat"><b>${active.length}</b><span>진행 중</span></div>
