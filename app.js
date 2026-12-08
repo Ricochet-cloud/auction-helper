@@ -68,7 +68,41 @@ const state = {
 let store;
 
 function mergeSettings(s) {
-  return { ...DEFAULT_SETTINGS, ...s, w: { ...DEFAULT_SETTINGS.w, ...(s?.w || {}) } };
+  return {
+    ...DEFAULT_SETTINGS, ...s,
+    w: { ...DEFAULT_SETTINGS.w, ...(s?.w || {}) },
+    profile: { name: '', avatar: 'house', photo: '', ...(s?.profile || {}) },
+  };
+}
+
+/* ---------- 프로필 ---------- */
+const AVATARS = [
+  ['house', '집'], ['gavel', '망치'], ['key', '열쇠'], ['search', '돋보기'], ['building', '빌딩'],
+  ['coins', '동전'], ['cat', '고양이'], ['plant', '화분'], ['pin', '지도'], ['moon', '밤'],
+];
+const avatarSrc = (pf) => (pf?.photo ? pf.photo : `icons/avatars/${AVATARS.some(([k]) => k === pf?.avatar) ? pf.avatar : 'house'}.svg`);
+function renderProfileChrome() {
+  const pf = state.settings.profile;
+  document.querySelectorAll('[data-profile]').forEach((el) => {
+    const show = !(state.mode === 'firebase' && !state.user);
+    el.hidden = !show;
+    if (!show) return;
+    const img = el.querySelector('img');
+    if (img && img.getAttribute('src') !== avatarSrc(pf)) img.src = avatarSrc(pf);
+    const nm = el.querySelector('.pf-name');
+    if (nm) nm.textContent = pf.name || '프로필 설정';
+    el.title = pf.name ? `${pf.name} · 설정` : '프로필 설정';
+  });
+}
+// 가운데를 정사각형으로 잘라 256px JPEG로
+async function avatarFromFile(file) {
+  const img = await loadImage(file);
+  const side = Math.min(img.width, img.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+  img.close?.();
+  return c.toDataURL('image/jpeg', 0.82);
 }
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -335,7 +369,11 @@ function viewHome() {
     .sort((a, b) => dday(a.saleDate) - dday(b.saleDate));
   const bidCount = state.props.filter((p) => p.status === 'bid').length;
 
-  return `
+  const pf = state.settings.profile;
+  const greet = pf.name
+    ? `<div class="greet"><img src="${esc(avatarSrc(pf))}" alt=""><div><b>${esc(pf.name)}님</b><span>${soon.length ? `2주 안에 매각기일 ${soon.length}건이 있어요` : '다가오는 매각기일이 없어요'}</span></div></div>`
+    : `<a class="greet greet-empty" href="#/settings"><img src="${esc(avatarSrc(pf))}" alt=""><div><b>이름을 정해 주세요</b><span>설정 → 프로필</span></div></a>`;
+  return `${greet}
     <div class="stats">
       <div class="stat"><b>${active.length}</b><span>진행 중</span></div>
       <div class="stat"><b>${bidCount}</b><span>입찰 예정</span></div>
@@ -630,7 +668,26 @@ function viewSettings() {
   const s = state.settings;
   const f = (name, label, val, hint = '') => `<div class="field"><label>${label}</label><input name="${name}" inputmode="decimal" value="${esc(val)}">${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   const wsum = Object.values(s.w).reduce((a, b) => a + num(b), 0);
-  return `<h2>내 기준</h2>
+  const pf = s.profile;
+  return `<h2>프로필</h2>
+  <form id="profileForm" class="panel profile-form" autocomplete="off">
+    <div class="pf-top">
+      <img id="pfPreview" class="pf-big" src="${esc(avatarSrc(pf))}" alt="">
+      <div class="field" style="flex:1;margin:0"><label>이름</label><input name="name" value="${esc(pf.name)}" maxlength="20" placeholder="예: 채령"></div>
+    </div>
+    <label style="margin-top:14px">프로필 사진</label>
+    <div class="avatar-grid" id="avatarGrid">
+      ${AVATARS.map(([k, l]) => `<button type="button" data-av="${k}" class="${!pf.photo && pf.avatar === k ? 'on' : ''}" title="${l}"><img src="icons/avatars/${k}.svg" alt="${l}"></button>`).join('')}
+      <label class="av-upload ${pf.photo ? 'on' : ''}" title="내 사진">
+        ${pf.photo ? `<img src="${esc(pf.photo)}" alt="내 사진">` : IC.camera}
+        <input type="file" accept="image/*" id="pfFile" hidden>
+      </label>
+    </div>
+    ${pf.photo ? '<button type="button" class="btn small-btn" id="pfPhotoDel" style="margin-top:8px">내 사진 지우기</button>' : ''}
+    <button class="btn primary block" type="submit" style="margin-top:14px">프로필 저장</button>
+  </form>
+
+  <h2>내 기준</h2>
   <form id="setForm" class="panel">
     ${f('budget', '예산 한도 (만원)', s.budget)}
     <div class="field"><label>선호 지역 (쉼표로 구분)</label><input name="regions" value="${esc(s.regions)}" placeholder="마포구, 성동구, 분당구"></div>
@@ -1377,7 +1434,7 @@ function bind(view, p) {
     $('#setForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const s = { regions: (fd.get('regions') || '').toString(), bidTime: (fd.get('bidTime') || '10:00').toString(), w: {} };
+      const s = { profile: state.settings.profile, regions: (fd.get('regions') || '').toString(), bidTime: (fd.get('bidTime') || '10:00').toString(), w: {} };
       ['budget', 'targetYield', 'acqTaxRate', 'legalFee', 'evictionCost', 'repairCost', 'riskPenalty'].forEach((k) => (s[k] = num(fd.get(k))));
       Object.keys(DEFAULT_SETTINGS.w).forEach((k) => (s.w[k] = num(fd.get('w_' + k))));
       await store.saveSettings(mergeSettings(s));
@@ -1400,6 +1457,38 @@ function bind(view, p) {
       } catch (err) { toast('가져오기 실패: ' + err.message); }
     });
     $('#logoutBtn')?.addEventListener('click', () => store.logout());
+    const pfDraft = { ...state.settings.profile };
+    const pfForm = $('#profileForm');
+    const pfSync = () => {
+      $('#pfPreview').src = avatarSrc(pfDraft);
+      $('#avatarGrid').querySelectorAll('[data-av]').forEach((b) => b.classList.toggle('on', !pfDraft.photo && b.dataset.av === pfDraft.avatar));
+      $('#avatarGrid .av-upload').classList.toggle('on', !!pfDraft.photo);
+      state.dirty = true;
+    };
+    $('#avatarGrid').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-av]'); if (!b) return;
+      pfDraft.avatar = b.dataset.av; pfDraft.photo = ''; pfSync();
+    });
+    $('#pfFile').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        pfDraft.photo = await avatarFromFile(f);
+        const up = $('#avatarGrid .av-upload');
+        up.querySelector('img, svg')?.remove();
+        up.insertAdjacentHTML('afterbegin', `<img src="${pfDraft.photo}" alt="내 사진">`);
+        pfSync();
+      } catch { toast('이 사진은 열 수 없어요'); }
+      e.target.value = '';
+    });
+    $('#pfPhotoDel')?.addEventListener('click', () => { pfDraft.photo = ''; pfSync(); });
+    pfForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      pfDraft.name = pfForm.name.value.trim();
+      try {
+        await store.saveSettings(mergeSettings({ ...state.settings, profile: { ...pfDraft } }));
+        state.dirty = false; toast('프로필을 저장했어요'); render();
+      } catch (err) { toast('저장 실패: ' + err.message); }
+    });
     $('#themeSeg').addEventListener('click', (e) => { const k = e.target.dataset.th; if (k) { setTheme(k); render(); } });
   }
 }
@@ -1412,9 +1501,10 @@ function render() {
   const [, a = '', b = ''] = (location.hash.slice(1) || '/').split('/');
   let visitEdit = null;
   const tab = { visit: 'list', '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', calendar: 'calendar', onbid: 'onbid', p: 'list', edit: 'list' }[a] || 'home';
-  document.querySelectorAll('.tabbar a, .top-link').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
+  document.querySelectorAll('.tabbar a, .top-link, .top-avatar').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   $('#modeBadge').textContent = state.mode === 'local' ? '로컬 모드' : state.user?.email || '';
   $('#modeBadge').title = $('#modeBadge').textContent;
+  renderProfileChrome();
 
   if (!state.ready) { app.innerHTML = '<p class="muted center">불러오는 중…</p>'; return; }
   const needLogin = state.mode === 'firebase' && !state.user;
