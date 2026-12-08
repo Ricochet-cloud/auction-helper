@@ -457,18 +457,17 @@ function viewForm(p = {}) {
       <div class="field"><label>최저가 (만원)</label><input name="minPrice" inputmode="numeric" value="${v('minPrice')}" required></div>
     </div>
     <div class="grid2">
-      <div class="field"><label>유찰 횟수</label><input name="failCount" inputmode="numeric" value="${v('failCount')}"></div>
       <div class="field"><label>매각기일</label><input type="date" name="saleDate" value="${v('saleDate')}"></div>
+      <div class="field"><label>입찰 시간</label><input type="time" name="saleTime" value="${v('saleTime')}"></div>
     </div>
     <div class="grid2">
-      <div class="field"><label>입찰 시간</label><input type="time" name="saleTime" value="${v('saleTime')}"></div>
-      <div></div>
+      <div class="field"><label>유찰 횟수</label><input name="failCount" inputmode="numeric" value="${v('failCount')}" placeholder="0"></div>
+      <div class="field"><label>상태</label><select name="status">${STATUSES.map(([k, l]) => `<option value="${k}" ${(p.status || 'review') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     <div class="grid2">
       <div class="field"><label>시세 (만원)</label><input name="marketPrice" inputmode="numeric" value="${v('marketPrice')}" placeholder="실거래가 참고"></div>
       <div class="field"><label>수리비 (만원)</label><input name="repairCost" inputmode="numeric" value="${v('repairCost')}" placeholder="비우면 기본값"></div>
     </div>
-    <div class="field"><label>상태</label><select name="status">${STATUSES.map(([k, l]) => `<option value="${k}" ${(p.status || 'review') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
 
     <h2>권리 체크</h2>
     ${RISKS.map(([k, l]) => `<label class="check"><input type="checkbox" name="risk_${k}" ${p.risks?.[k] ? 'checked' : ''}> ${l}</label>`).join('')}

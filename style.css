@@ -161,11 +161,20 @@ h2:first-child { margin-top: 4px; }
 form .field { margin-bottom: 12px; }
 label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 input, select, textarea {
-  width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line);
+  width: 100%; min-width: 0; max-width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: 6px; background: var(--surface); color: var(--ink);
 }
+/* 입력칸 높이 통일 (iOS 날짜·시간 칸이 더 크거나 넓어지는 문제) */
+input:not([type=checkbox]):not([type=radio]):not([type=file]), select { height: 44px; line-height: 1.2; }
+input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; display: block; text-align: left; }
+input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type=date]::-webkit-calendar-picker-indicator, input[type=time]::-webkit-calendar-picker-indicator { opacity: .6; }
+select { -webkit-appearance: none; appearance: none; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 16px; }
 textarea { min-height: 90px; resize: vertical; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.grid2 > * { min-width: 0; }
 .inline { display: flex; gap: 8px; }
 .inline input { flex: 1; }
 .check { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; color: var(--ink); margin: 0; }
@@ -359,7 +368,7 @@ body.auth main { max-width: none; padding: 0; }
   .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 
   .form-wide { max-width: 920px; padding: 22px 24px; }
-  .form-wide .grid2 { grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .form-wide .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   #setForm, #setForm ~ .panel { max-width: 720px; }
 
   .toast { bottom: 32px; left: calc(50% + 116px); }
@@ -414,7 +423,7 @@ body.auth main { max-width: none; padding: 0; }
 .figures b { display: block; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-row { display: flex; align-items: center; gap: 10px; }
 .status-row label { margin: 0; flex-shrink: 0; }
-.status-row select { max-width: 220px; padding: 7px 10px; }
+.status-row select { max-width: 220px; padding: 7px 34px 7px 10px; height: 38px; }
 .d-info .notes { margin-top: 10px; }
 .link-ext { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; color: var(--accent); font-weight: 600; font-size: 14px; }
 .sect { border-top: 1px solid var(--line); padding: 18px 0; }
