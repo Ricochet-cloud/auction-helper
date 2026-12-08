@@ -646,6 +646,14 @@ function viewSettings() {
   </form>
 
   <div class="panel">
+    <h2 style="margin-top:0">화면</h2>
+    <div class="seg" id="themeSeg">
+      ${[['auto', '자동 (기기 설정)'], ['light', '라이트'], ['dark', '다크']].map(([k, l]) => `<button type="button" data-th="${k}" class="${themePref() === k ? 'on' : ''}">${l}</button>`).join('')}
+    </div>
+    <p class="hint">이 기기에만 저장돼요.</p>
+  </div>
+
+  <div class="panel">
     <h2 style="margin-top:0">데이터</h2>
     <p class="muted small">${state.mode === 'local'
       ? '지금은 로컬 모드라 이 기기 브라우저에만 저장돼요. firebase-config.js를 채우면 둘이 같이 쓸 수 있어요.'
@@ -1147,6 +1155,37 @@ function bindVisitForm(p, v) {
   });
 }
 
+
+/* =========================================================
+ * 화면 테마 (기기별 저장: auto | light | dark)
+ * ======================================================= */
+const ICON_MOON = '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+const ICON_SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const darkMq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+function themePref() { try { return localStorage.getItem('auction.theme') || 'auto'; } catch { return 'auto'; } }
+function applyTheme() {
+  const pref = themePref();
+  const dark = pref === 'dark' || (pref === 'auto' && !!darkMq?.matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#121615' : '#2f5d50');
+  document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
+    const svg = dark ? ICON_SUN : ICON_MOON;
+    const label = b.querySelector('span');
+    b.innerHTML = svg + (label ? `<span>${dark ? '라이트 모드' : '다크 모드'}</span>` : '');
+    b.title = dark ? '라이트 모드로' : '다크 모드로';
+  });
+}
+function setTheme(pref) {
+  try { localStorage.setItem('auction.theme', pref); } catch { /* 무시 */ }
+  applyTheme();
+}
+darkMq?.addEventListener?.('change', () => { if (themePref() === 'auto') applyTheme(); });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-theme-toggle]');
+  if (!b) return;
+  setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  if (location.hash.startsWith('#/settings')) render();
+});
 /* =========================================================
  * 이벤트 바인딩
  * ======================================================= */
@@ -1338,6 +1377,7 @@ function bind(view, p) {
       } catch (err) { toast('가져오기 실패: ' + err.message); }
     });
     $('#logoutBtn')?.addEventListener('click', () => store.logout());
+    $('#themeSeg').addEventListener('click', (e) => { const k = e.target.dataset.th; if (k) { setTheme(k); render(); } });
   }
 }
 
@@ -1393,6 +1433,7 @@ function render() {
 }
 
 async function main() {
+  applyTheme();
   const useFirebase = !!firebaseConfig?.apiKey && !firebaseConfig.apiKey.startsWith('YOUR');
   state.mode = useFirebase ? 'firebase' : 'local';
   store = useFirebase ? await firebaseStore() : localStore();
