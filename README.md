@@ -52,3 +52,8 @@ GitHub Pages에 올리거나, 폴더에서 `python -m http.server`로 열어 보
   $env:CLOUDFLARE_API_TOKEN="토큰"
   npx wrangler deploy
   ```
+
+## 임장 기록
+- 물건 상세 → "임장 기록" → 방문일·시간대·별점·체크리스트·부동산 의견·점유 상황·메모·사진
+- 사진은 브라우저에서 긴 변 1600px JPEG로 압축해 Firestore에 저장 (`photos` 컬렉션, 썸네일은 `visits` 문서 안)
+- Storage를 쓰지 않아서 무료(Spark) 플랜 그대로 사용 가능. 백업 내보내기에는 임장 기록·사진은 포함되지 않음

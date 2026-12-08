@@ -145,7 +145,10 @@ function score(p, s = state.settings) {
  * ======================================================= */
 function localStore() {
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast('저장 공간 오류'); } };
+  const save = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch { throw new Error('브라우저 저장 공간이 부족해요 (로컬 모드)'); }
+  };
+  const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   return {
     async start(onChange) {
       state.props = load('auction.props', []);
@@ -166,6 +169,30 @@ function localStore() {
     async saveSettings(s) {
       state.settings = mergeSettings(s);
       save('auction.settings', state.settings);
+    },
+    // 임장 기록
+    async listVisits(propId) { return load('auction.visits', []).filter((v) => v.propId === propId); },
+    async saveVisit(v) {
+      const all = load('auction.visits', []);
+      if (!v.id) v.id = uid();
+      const i = all.findIndex((x) => x.id === v.id);
+      if (i >= 0) all[i] = v; else all.push(v);
+      save('auction.visits', all);
+      return v.id;
+    },
+    async deleteVisit(id) { save('auction.visits', load('auction.visits', []).filter((v) => v.id !== id)); },
+    async savePhoto(ph) {
+      const all = load('auction.photos', {});
+      const id = uid();
+      all[id] = ph;
+      save('auction.photos', all);
+      return id;
+    },
+    async getPhoto(id) { return load('auction.photos', {})[id] || null; },
+    async deletePhotos(ids) {
+      const all = load('auction.photos', {});
+      ids.forEach((id) => delete all[id]);
+      save('auction.photos', all);
     },
   };
 }
@@ -213,6 +240,20 @@ async function firebaseStore() {
     },
     deleteProp: (id) => fs.deleteDoc(fs.doc(db, 'properties', id)),
     saveSettings: (s) => fs.setDoc(fs.doc(db, 'settings', 'main'), s),
+    // 임장 기록: visits(썸네일 포함) / photos(압축 원본) 컬렉션
+    async listVisits(propId) {
+      const snap = await fs.getDocs(fs.query(fs.collection(db, 'visits'), fs.where('propId', '==', propId)));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    async saveVisit(v) {
+      const { id, ...data } = v;
+      if (id) { await fs.setDoc(fs.doc(db, 'visits', id), data); return id; }
+      return (await fs.addDoc(fs.collection(db, 'visits'), data)).id;
+    },
+    deleteVisit: (id) => fs.deleteDoc(fs.doc(db, 'visits', id)),
+    async savePhoto(ph) { return (await fs.addDoc(fs.collection(db, 'photos'), ph)).id; },
+    async getPhoto(id) { const snap = await fs.getDoc(fs.doc(db, 'photos', id)); return snap.exists() ? snap.data() : null; },
+    async deletePhotos(ids) { await Promise.all(ids.map((id) => fs.deleteDoc(fs.doc(db, 'photos', id)))); },
   };
 }
 
@@ -371,8 +412,8 @@ function viewForm(p = {}) {
     <h2>권리 체크</h2>
     ${RISKS.map(([k, l]) => `<label class="check"><input type="checkbox" name="risk_${k}" ${p.risks?.[k] ? 'checked' : ''}> ${l}</label>`).join('')}
 
-    <h2>임장 메모</h2>
-    <div class="field"><textarea name="memo" placeholder="주변 시세, 관리 상태, 동네 분위기…">${v('memo')}</textarea></div>
+    <h2>메모</h2>
+    <div class="field"><textarea name="memo" placeholder="사진과 체크리스트는 물건 상세의 '임장 기록'에서 남길 수 있어요">${v('memo')}</textarea></div>
 
     <h2>입찰 결과</h2>
     <div class="grid2">
@@ -493,6 +534,8 @@ function viewDetail(p) {
     ${p.onbidUrl ? `<a class="btn block" style="margin-top:12px" href="${esc(p.onbidUrl)}" target="_blank" rel="noopener">온비드 원문 보기</a>` : ''}
   </div>
 
+  ${visitsPanel(p)}
+
   <div class="panel">
     <h2 style="margin-top:0">캘린더</h2>
     ${calButtons(p)}
@@ -501,7 +544,7 @@ function viewDetail(p) {
   <div class="panel">
     <h2 style="margin-top:0">권리 체크</h2>
     ${r.risks.length ? r.risks.map(([, l]) => `<div class="warn" style="display:inline-block;margin:2px">${l}</div>`).join('') : '<div class="muted">체크된 위험 항목 없음</div>'}
-    <h2>임장 메모</h2>
+    <h2>메모</h2>
     <div style="white-space:pre-wrap">${esc(p.memo || '') || '<span class="muted">메모 없음</span>'}</div>
     ${p.myBid || p.winningPrice ? `<h2>입찰 결과</h2><dl class="kv">
       <dt>내 입찰가</dt><dd>${won(num(p.myBid))}</dd>
@@ -818,6 +861,284 @@ async function loadOnbid(reset) {
 }
 
 /* =========================================================
+ * 임장 기록 (사진은 압축해서 Firestore에 저장)
+ * ======================================================= */
+const VISIT_CHECKS = [
+  ['transit', '교통·역 접근성'],
+  ['light', '채광·향'],
+  ['noise', '소음'],
+  ['parking', '주차'],
+  ['exterior', '외관·관리 상태'],
+  ['leak', '누수·균열 흔적'],
+  ['unpaid', '우편물·관리비 체납'],
+  ['amenity', '주변 편의시설'],
+];
+const CHECK_LV = [['', '-'], ['good', '좋음'], ['ok', '보통'], ['bad', '나쁨']];
+const TIMES = ['오전', '오후', '저녁', '밤'];
+const visitCache = {}; // propId -> visits[]
+
+function todayKst() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
+
+async function loadImage(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* 아래로 */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally { URL.revokeObjectURL(url); }
+}
+function drawJpeg(src, maxSide, quality) {
+  const w0 = src.width, h0 = src.height;
+  const k = Math.min(1, maxSide / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return { data: c.toDataURL('image/jpeg', quality), w: c.width, h: c.height };
+}
+// 긴 변 1600px, 약 350KB 이하로 압축 + 320px 썸네일
+async function compressPhoto(file) {
+  const img = await loadImage(file);
+  let side = 1600, q = 0.75, out = drawJpeg(img, side, q);
+  while (out.data.length > 470000 && (q > 0.45 || side > 900)) {
+    if (q > 0.45) q -= 0.1; else side -= 300;
+    out = drawJpeg(img, side, q);
+  }
+  const thumb = drawJpeg(img, 320, 0.6).data;
+  img.close?.();
+  return { data: out.data, thumb, w: out.w, h: out.h };
+}
+
+async function getVisits(propId, force) {
+  if (!force && visitCache[propId]) return visitCache[propId];
+  const list = await store.listVisits(propId);
+  list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  return (visitCache[propId] = list);
+}
+
+const stars = (n) => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
+
+function visitsHtml(p, list) {
+  if (!list.length) return '<p class="muted">아직 임장 기록이 없어요.</p>';
+  return list.map((v) => {
+    const bad = VISIT_CHECKS.filter(([k]) => v.checks?.[k] === 'bad').map(([, l]) => l);
+    const good = VISIT_CHECKS.filter(([k]) => v.checks?.[k] === 'good').map(([, l]) => l);
+    return `<div class="visit">
+      <div class="card-top">
+        <span><b>${esc(v.date || '')}</b> <span class="muted small">${esc(v.time || '')}</span> <span class="stars">${stars(v.rating)}</span></span>
+        <a class="small" href="#/visit/${esc(p.id)}/${esc(v.id)}">수정</a>
+      </div>
+      ${good.length || bad.length ? `<div class="notes">${good.map((l) => `<span class="ok-chip">${esc(l)}</span>`).join('')}${bad.map((l) => `<span class="warn">${esc(l)}</span>`).join('')}</div>` : ''}
+      ${v.broker ? `<div class="small" style="margin-top:6px"><span class="muted">부동산 의견</span> ${esc(v.broker)}</div>` : ''}
+      ${v.occupant ? `<div class="small"><span class="muted">점유 상황</span> ${esc(v.occupant)}</div>` : ''}
+      ${v.memo ? `<div class="small" style="white-space:pre-wrap;margin-top:6px">${esc(v.memo)}</div>` : ''}
+      ${v.photos?.length ? `<div class="thumbs">${v.photos.map((ph, i) => `<img src="${ph.thumb}" alt="" data-visit="${esc(v.id)}" data-idx="${i}">`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function visitsPanel(p) {
+  return `<div class="panel">
+    <div class="card-top"><h2 style="margin:0">임장 기록</h2><a class="btn primary" href="#/visit/${esc(p.id)}/new">+ 기록 추가</a></div>
+    <div id="visitsBox" style="margin-top:10px"><p class="muted small">불러오는 중…</p></div>
+  </div>`;
+}
+
+async function fillVisits(p) {
+  const box = $('#visitsBox');
+  if (!box) return;
+  try {
+    const list = await getVisits(p.id);
+    if (!document.body.contains(box)) return;
+    box.innerHTML = visitsHtml(p, list);
+    box.querySelectorAll('img[data-visit]').forEach((img) => img.addEventListener('click', () => {
+      const v = list.find((x) => x.id === img.dataset.visit);
+      openViewer(v.photos, Number(img.dataset.idx));
+    }));
+  } catch (e) {
+    box.innerHTML = `<p class="err">불러오기 실패: ${esc(e.message)}</p>`;
+  }
+}
+
+/* ---------- 사진 크게 보기 ---------- */
+async function openViewer(photos, idx) {
+  let i = idx;
+  const ov = document.createElement('div');
+  ov.className = 'viewer';
+  ov.innerHTML = `<button class="v-close" aria-label="닫기">✕</button>
+    <button class="v-prev" aria-label="이전">‹</button><img alt=""><button class="v-next" aria-label="다음">›</button>
+    <div class="v-count"></div>`;
+  document.body.appendChild(ov);
+  const img = ov.querySelector('img');
+  const show = async () => {
+    const ph = photos[i];
+    ov.querySelector('.v-count').textContent = `${i + 1} / ${photos.length}`;
+    img.src = ph.thumb; img.classList.add('loading');
+    try {
+      const full = ph.data ? ph : await store.getPhoto(ph.id);
+      if (full?.data && photos[i] === ph) { img.src = full.data; ph.data = full.data; }
+    } catch { /* 썸네일만 */ }
+    img.classList.remove('loading');
+  };
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+  const go = (d) => { i = (i + d + photos.length) % photos.length; show(); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); };
+  ov.querySelector('.v-close').onclick = close;
+  ov.querySelector('.v-prev').onclick = () => go(-1);
+  ov.querySelector('.v-next').onclick = () => go(1);
+  ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+  document.addEventListener('keydown', onKey);
+  if (photos.length < 2) ov.querySelectorAll('.v-prev,.v-next').forEach((b) => b.remove());
+  show();
+}
+
+/* ---------- 작성/수정 화면 ---------- */
+let visitDraft = null; // { photos: [{id?, thumb, data?}], removed: [] }
+
+function viewVisitForm(p, v) {
+  if (!p) return '<div class="empty">물건을 찾을 수 없어요.</div>';
+  v = v || { date: todayKst(), time: '오후', rating: 0, checks: {} };
+  const val = (k) => esc(v[k] ?? '');
+  return `<h2>${v.id ? '임장 기록 수정' : '임장 기록 추가'}</h2>
+  <p class="muted small">${esc(p.address || '')}</p>
+  <form id="visitForm" class="panel form-wide" autocomplete="off">
+    <div class="grid2">
+      <div class="field"><label>방문일</label><input type="date" name="date" value="${val('date')}" required></div>
+      <div class="field"><label>시간대</label><select name="time">${TIMES.map((t) => `<option ${v.time === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>전체 느낌</label>
+      <div class="rating" id="rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-r="${n}" class="${n <= (v.rating || 0) ? 'on' : ''}">★</button>`).join('')}</div>
+      <input type="hidden" name="rating" value="${v.rating || 0}">
+    </div>
+
+    <h2>체크리스트</h2>
+    <div class="checklist">
+      ${VISIT_CHECKS.map(([k, l]) => `<div class="check-row"><span>${l}</span>
+        <div class="seg">${CHECK_LV.slice(1).map(([lv, ll]) => `<button type="button" data-k="${k}" data-lv="${lv}" class="lv-${lv} ${v.checks?.[k] === lv ? 'on' : ''}">${ll}</button>`).join('')}</div>
+      </div>`).join('')}
+    </div>
+
+    <div class="grid2" style="margin-top:12px">
+      <div class="field"><label>근처 부동산 의견</label><input name="broker" value="${val('broker')}" placeholder="시세, 매물 상황, 분위기"></div>
+      <div class="field"><label>점유 상황</label><input name="occupant" value="${val('occupant')}" placeholder="거주 중, 공실, 임차인 여부 등"></div>
+    </div>
+    <div class="field"><label>메모</label><textarea name="memo" placeholder="느낀 점, 확인할 것">${val('memo')}</textarea></div>
+
+    <h2>사진</h2>
+    <div class="photo-actions">
+      <label class="btn">📷 촬영<input type="file" accept="image/*" capture="environment" id="camInput" hidden></label>
+      <label class="btn">🖼 앨범에서 선택<input type="file" accept="image/*" multiple id="fileInput" hidden></label>
+      <span class="muted small" id="photoStatus"></span>
+    </div>
+    <div class="thumbs edit" id="photoPreview"></div>
+    <p class="hint">사진은 자동으로 줄여서 장당 300KB 안팎으로 저장돼요.</p>
+
+    <div class="btns">
+      <a class="btn" href="#/p/${esc(p.id)}">취소</a>
+      ${v.id ? '<button type="button" class="btn danger" id="visitDel">삭제</button>' : ''}
+      <button class="btn primary" type="submit" id="visitSave">저장</button>
+    </div>
+  </form>`;
+}
+
+function renderPreview() {
+  const box = $('#photoPreview');
+  if (!box || !visitDraft) return;
+  box.innerHTML = visitDraft.photos.map((ph, i) => `<div class="pv"><img src="${ph.thumb}" alt=""><button type="button" data-rm="${i}" aria-label="삭제">✕</button></div>`).join('');
+  box.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => {
+    const [ph] = visitDraft.photos.splice(Number(b.dataset.rm), 1);
+    if (ph.id) visitDraft.removed.push(ph.id);
+    state.dirty = true;
+    renderPreview();
+  }));
+}
+
+function bindVisitForm(p, v) {
+  visitDraft = { photos: (v?.photos || []).map((x) => ({ ...x })), removed: [] };
+  renderPreview();
+  const form = $('#visitForm');
+  const status = $('#photoStatus');
+
+  $('#rating').addEventListener('click', (e) => {
+    const r = Number(e.target.dataset.r); if (!r) return;
+    const cur = Number(form.rating.value);
+    form.rating.value = cur === r ? 0 : r;
+    $('#rating').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.r) <= Number(form.rating.value)));
+    state.dirty = true;
+  });
+  form.querySelectorAll('.checklist [data-k]').forEach((b) => b.addEventListener('click', () => {
+    const row = form.querySelectorAll(`[data-k="${b.dataset.k}"]`);
+    const was = b.classList.contains('on');
+    row.forEach((x) => x.classList.remove('on'));
+    if (!was) b.classList.add('on');
+    state.dirty = true;
+  }));
+
+  const addFiles = async (files) => {
+    const list = [...files].filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+    state.dirty = true;
+    for (let i = 0; i < list.length; i++) {
+      status.textContent = `사진 줄이는 중… (${i + 1}/${list.length})`;
+      try { visitDraft.photos.push(await compressPhoto(list[i])); renderPreview(); }
+      catch { toast('이 사진은 열 수 없어요 (HEIC면 앨범에서 JPEG로 공유해 주세요)'); }
+    }
+    status.textContent = list.length ? `${visitDraft.photos.length}장` : '';
+    state.dirty = true;
+  };
+  $('#camInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+  $('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+
+  $('#visitDel')?.addEventListener('click', async () => {
+    if (!confirm('이 임장 기록과 사진을 삭제할까요?')) return;
+    await store.deletePhotos((v.photos || []).map((x) => x.id).filter(Boolean));
+    await store.deleteVisit(v.id);
+    delete visitCache[p.id];
+    state.dirty = false; toast('삭제했어요'); location.hash = '#/p/' + p.id;
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#visitSave'); btn.disabled = true;
+    try {
+      const fd = new FormData(form);
+      const checks = {};
+      form.querySelectorAll('.checklist button.on').forEach((b) => { checks[b.dataset.k] = b.dataset.lv; });
+      const photos = [];
+      const fresh = visitDraft.photos.filter((x) => !x.id).length;
+      let n = 0;
+      for (const ph of visitDraft.photos) {
+        if (ph.id) { photos.push({ id: ph.id, thumb: ph.thumb }); continue; }
+        btn.textContent = `사진 올리는 중… (${++n}/${fresh})`;
+        const id = await store.savePhoto({ propId: p.id, data: ph.data, w: ph.w, h: ph.h, createdAt: Date.now() });
+        photos.push({ id, thumb: ph.thumb });
+      }
+      btn.textContent = '저장 중…';
+      const rec = {
+        ...(v?.id ? { id: v.id } : {}),
+        propId: p.id,
+        date: fd.get('date'), time: fd.get('time'), rating: Number(fd.get('rating')) || 0,
+        checks, broker: (fd.get('broker') || '').toString().trim(), occupant: (fd.get('occupant') || '').toString().trim(),
+        memo: (fd.get('memo') || '').toString(), photos,
+        createdAt: v?.createdAt || Date.now(), updatedAt: Date.now(),
+      };
+      await store.saveVisit(rec);
+      if (visitDraft.removed.length) await store.deletePhotos(visitDraft.removed);
+      delete visitCache[p.id];
+      state.dirty = false; toast('임장 기록을 저장했어요');
+      location.hash = '#/p/' + p.id;
+    } catch (err) {
+      toast('저장 실패: ' + err.message);
+      btn.disabled = false; btn.textContent = '저장';
+    }
+  });
+}
+
+/* =========================================================
  * 이벤트 바인딩
  * ======================================================= */
 function readPropForm(form, base = {}) {
@@ -924,13 +1245,22 @@ function bind(view, p) {
       state.dirty = false; toast(statusLabel(e.target.value) + '(으)로 변경'); render();
     });
     $('#delBtn').addEventListener('click', async () => {
-      if (!confirm('이 물건을 삭제할까요?')) return;
+      if (!confirm('이 물건을 삭제할까요? 임장 기록과 사진도 함께 지워져요.')) return;
+      try {
+        const vs = await store.listVisits(p.id);
+        for (const v of vs) {
+          await store.deletePhotos((v.photos || []).map((x) => x.id).filter(Boolean));
+          await store.deleteVisit(v.id);
+        }
+      } catch { /* 기록 정리 실패해도 물건은 삭제 */ }
+      delete visitCache[p.id];
       await store.deleteProp(p.id);
       toast('삭제했어요'); location.hash = '#/list';
     });
   }
 
   if (view === 'detail' && p) {
+    fillVisits(p);
     $('#icsBtn')?.addEventListener('click', () => downloadIcs([p], `경매-${p.saleDate}.ics`));
   }
 
@@ -1002,7 +1332,8 @@ function bind(view, p) {
 function render() {
   const app = $('#app');
   const [, a = '', b = ''] = (location.hash.slice(1) || '/').split('/');
-  const tab = { '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', calendar: 'calendar', onbid: 'onbid', p: 'list', edit: 'list' }[a] || 'home';
+  let visitEdit = null;
+  const tab = { visit: 'list', '': 'home', list: 'list', new: 'new', records: 'records', settings: 'settings', calendar: 'calendar', onbid: 'onbid', p: 'list', edit: 'list' }[a] || 'home';
   document.querySelectorAll('.tabbar a, .top-link').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
   $('#modeBadge').textContent = state.mode === 'local' ? '로컬 모드' : state.user?.email || '';
 
@@ -1020,11 +1351,24 @@ function render() {
     case 'records': view = 'records'; html = viewRecords(); break;
     case 'calendar': view = 'calendar'; html = viewCalendar(); break;
     case 'onbid': view = 'onbid'; html = viewOnbid(); break;
+    case 'visit': {
+      view = 'visit'; p = find(b);
+      const vid = (location.hash.split('/')[3] || 'new');
+      visitEdit = vid === 'new' ? null : (visitCache[b] || []).find((x) => x.id === vid) || null;
+      if (vid !== 'new' && !visitEdit && p) {
+        html = '<p class="muted center">불러오는 중…</p>';
+        getVisits(b, true).then(() => { if (location.hash.includes(vid)) render(); });
+        app.innerHTML = html; return;
+      }
+      html = viewVisitForm(p, visitEdit);
+      break;
+    }
     case 'settings': view = 'settings'; html = viewSettings(); break;
     default: html = viewHome();
   }
   app.innerHTML = err + html;
   bind(view, p);
+  if (view === 'visit' && p) bindVisitForm(p, visitEdit);
 }
 
 async function main() {
